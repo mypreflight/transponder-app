@@ -19,7 +19,8 @@ Keep this short. Anything shared between repos belongs in the knowledge base.
 
 - Run locally: Node 26. `npm install`, then `npm start` with the environment from `.env.example`. `npx ts-node src/main.ts --print-frame` draws the dashboard without a simulator. Both local sockets are reachable from macOS.
 - Test: `npm test` (unit and integration), `npm run lint`, `npm run typecheck`. `src/architecture.spec.ts` fails the suite if an import runs against the layer order.
-- Deploy: bump `package.json` `version` in every PR. Merging to `main` tags the version, then builds the single Windows executable with Bun and smoke-tests it on a Windows runner before it's published to GitHub Releases.
+- Versions: title every PR as a [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/) (`feat: …`, `fix(scope): …`, `feat!: …`) and never edit `version` in `package.json`. The `version` check sets it on the PR from `main` and the title: `feat` raises the minor version, a `!` before the colon the major version, and every other type (`build`, `chore`, `ci`, `docs`, `fix`, `perf`, `refactor`, `revert`, `style`, `test`) the patch version. Any other title fails the check. It commits to the PR branch, and after each merge to `main` the `update-pull-requests` workflow merges `main` into every open PR, so pull before you push. PRs are squashed under their title.
+- Deploy: merging to `main` tags the version, then builds the single Windows executable with Bun and smoke-tests it on a Windows runner before it's published to GitHub Releases.
 - Layers: `domain/` → `application/` (ports) → `infrastructure/` and `presentation/`. Imports run downward only; `main.ts` wires everything.
 - Pilots run old versions for a long time. Never change what the app sends in a way the API or the receiver can't still accept.
 
