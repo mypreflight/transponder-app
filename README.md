@@ -171,6 +171,12 @@ completes deboarding. Boarding and deboarding each have their own switch, and yo
 can still do any of these steps yourself. Finishing boarding stays with you,
 because it needs your final loadsheet.
 
+With the integration on, the app also shares the progress of boarding and
+deboarding with MyPreflight, so your briefing shows it live: passengers aboard or
+off, bags, and each hold with its cargo train's trip, exactly as GSX counts them.
+A change such as GSX starting or completing the service goes out straight away,
+the counts every few seconds. With the integration off, nothing is shared.
+
 The app looks for GSX on this machine every twenty seconds, so starting GSX after
 the app, or restarting it mid-flight, is picked up on its own. It needs a GSX new
 enough to advertise its service feed; an older one connects and says so rather

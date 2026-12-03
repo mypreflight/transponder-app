@@ -22,8 +22,10 @@ import type { Presence, PresenceWriter } from '../application/ports/presence';
 import { GsxClient } from '../infrastructure/gsx/client';
 import { GroundServicesFeed } from '../application/ground-services.feed';
 import { GsxAutomation } from '../application/gsx-automation';
+import { GroundHandlingPublisher } from '../application/ground-handling.publisher';
 import type { FlightStatus } from '../domain/flight-status';
 import boarding from '../infrastructure/gsx/fixtures/services-boarding.json';
+import { readServices } from '../infrastructure/gsx/services.reader';
 
 const FLIGHT_ID = '0f0f6b04-9a5f-4e6c-9c4e-1d2f0f38a3b1';
 
@@ -1125,6 +1127,94 @@ describe('acting on the flight when GSX reports a step', () => {
     settingsAnswer = { status: 404 };
 
     await expect(fly()).rejects.toThrow('failed with 404');
+  });
+});
+
+describe('sharing the turnaround progress with the API', () => {
+  const GROUND_HANDLING = `/api/v1/flight/${FLIGHT_ID}/ground-handling`;
+
+  let api: StubService;
+  let answer: number;
+
+  beforeEach(async () => {
+    answer = 204;
+    api = new StubService({
+      'POST /api/v1/auth/device': () => ({
+        status: 201,
+        body: deviceAuthorization(api.baseUrl),
+      }),
+      'POST /api/v1/auth/device/token': () => ({
+        status: 200,
+        body: { accessToken: 'access-1', refreshToken: 'refresh-1' },
+      }),
+      [`PUT ${GROUND_HANDLING}`]: () => ({ status: answer }),
+    });
+
+    await api.start();
+  });
+
+  afterEach(async () => {
+    await api.stop();
+  });
+
+  const share = async (): Promise<string[]> => {
+    const flightTracker = new FlightTrackerClient(
+      api.baseUrl,
+      new InMemoryTokenStore(),
+    );
+    await signIn(flightTracker);
+
+    const warnings: string[] = [];
+    const logger = new Logger('warn', null, 'test', (line) =>
+      warnings.push(line),
+    );
+    const feed = new GroundServicesFeed(new StatusRegistry(), logger);
+    const publisher = new GroundHandlingPublisher(
+      flightTracker,
+      () => feed.services(),
+      logger,
+    );
+    publisher.setFlight(FLIGHT_ID);
+    publisher.setSettings({
+      integrationEnabled: true,
+      autoBoardingEnabled: false,
+      autoDeboardingEnabled: false,
+    });
+
+    feed.setStatus('connected');
+    feed.accept(readServices(boarding.value));
+    await publisher.evaluate();
+
+    return warnings;
+  };
+
+  it('puts the boarding progress on the flight, in the shape the API takes', async () => {
+    await share();
+
+    const requests = api.requestsTo(GROUND_HANDLING);
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.method).toBe('PUT');
+    expect(requests[0]?.authorization).toBe('Bearer access-1');
+    expect(JSON.parse(requests[0]?.body ?? '')).toEqual({
+      service: 'boarding',
+      state: 'performing',
+      passengers: { done: 1, total: 1 },
+      bagsPercent: 100,
+      holds: [
+        { hold: 'front', unit: 'ULDs', done: 16, total: 20, trip: 5, trips: 5 },
+        { hold: 'rear', unit: 'ULDs', done: 16, total: 16, trip: 4, trips: 4 },
+      ],
+    });
+  });
+
+  it('warns when the API refuses the progress, without stopping', async () => {
+    answer = 422;
+
+    const warnings = await share();
+
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain(`${GROUND_HANDLING} failed with 422`);
   });
 });
 

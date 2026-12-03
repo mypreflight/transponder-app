@@ -55,6 +55,7 @@ import { RatePolicy } from './domain/rate-policy';
 import { PositionFeed } from './application/position.feed';
 import { GroundServicesFeed } from './application/ground-services.feed';
 import { GsxAutomation } from './application/gsx-automation';
+import { GroundHandlingPublisher } from './application/ground-handling.publisher';
 import { GsxClient } from './infrastructure/gsx/client';
 import { PresenceFeed } from './application/presence.feed';
 import {
@@ -161,6 +162,11 @@ async function bootstrap(): Promise<void> {
     () => groundFeed.services(),
     logger.child('gsx'),
   );
+  const groundHandling = new GroundHandlingPublisher(
+    api,
+    () => groundFeed.services(),
+    logger.child('gsx'),
+  );
 
   if ((await api.storedSession()) === null) {
     if (process.stdin.isTTY) {
@@ -262,7 +268,9 @@ async function bootstrap(): Promise<void> {
 
   const refreshGsxSettings = async (): Promise<void> => {
     try {
-      gsxAutomation.setSettings(await api.getGsxSettings());
+      const settings = await api.getGsxSettings();
+      gsxAutomation.setSettings(settings);
+      groundHandling.setSettings(settings);
     } catch (error) {
       logger.debug(`could not read the GSX settings: ${describeError(error)}`);
     }
@@ -295,12 +303,14 @@ async function bootstrap(): Promise<void> {
       gsxAutomation.setFlight(
         flight === null ? null : { id: flight.id, status: flight.status },
       );
+      groundHandling.setFlight(flight?.id ?? null);
 
       if (flight !== null && config.gsx.enabled) {
         await refreshGsxSettings();
       }
 
       await gsxAutomation.evaluate();
+      void groundHandling.evaluate();
       status.set('api', 'connected');
       status.setFault('api', null);
     } catch (error) {
@@ -316,6 +326,7 @@ async function bootstrap(): Promise<void> {
         applySchedule(null);
         groundFeed.setCurrentFlight(null);
         gsxAutomation.setFlight(null);
+        groundHandling.setFlight(null);
       } else {
         status.set('api', 'disconnected');
         status.setFault('api', describeError(error));
@@ -558,6 +569,7 @@ async function bootstrap(): Promise<void> {
             onServices: (services) => {
               groundFeed.accept(services);
               void gsxAutomation.evaluate();
+              void groundHandling.evaluate();
             },
             onStand: (stand) => groundFeed.setStand(stand),
           },

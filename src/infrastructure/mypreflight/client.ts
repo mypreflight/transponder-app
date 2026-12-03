@@ -4,6 +4,7 @@ import type {
   DeviceSignIn,
 } from '../../application/ports/device-sign-in';
 import type { FlightLifecycle } from '../../application/ports/flight-lifecycle';
+import type { GroundHandlingReporter } from '../../application/ports/ground-handling';
 import type {
   Presence,
   PresenceSource,
@@ -13,6 +14,7 @@ import {
   SessionExpiredError,
 } from '../../application/ports/session';
 import { type FlightStatus, toFlightStatus } from '../../domain/flight-status';
+import type { GroundHandlingReport } from '../../domain/ground-handling';
 import type { GsxSettings } from '../../domain/gsx-automation';
 import { isTransponderToken } from './session-token';
 import type { StoredSession, TokenStore } from './token-store';
@@ -70,7 +72,11 @@ const DEPARTURE = 'departure';
 const DESTINATION = 'destination';
 
 export class FlightTrackerClient
-  implements PresenceSource, FlightLifecycle, DeviceSignIn
+  implements
+    PresenceSource,
+    FlightLifecycle,
+    GroundHandlingReporter,
+    DeviceSignIn
 {
   private accessToken: string | null = null;
   private accessTokenExpiresAt = 0;
@@ -356,11 +362,30 @@ export class FlightTrackerClient
     return this.postFromGsx(`/api/v1/flight/${flightId}/finish-offboarding`);
   }
 
-  private async postFromGsx(path: string): Promise<void> {
+  reportGroundHandling(
+    flightId: string,
+    report: GroundHandlingReport,
+  ): Promise<void> {
+    return this.send(
+      'PUT',
+      `/api/v1/flight/${flightId}/ground-handling`,
+      report,
+    );
+  }
+
+  private postFromGsx(path: string): Promise<void> {
+    return this.send('POST', path, { source: 'gsx' });
+  }
+
+  private async send(
+    method: 'POST' | 'PUT',
+    path: string,
+    body: unknown,
+  ): Promise<void> {
     const response = await this.authorizedRequest(path, {
-      method: 'POST',
+      method,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source: 'gsx' }),
+      body: JSON.stringify(body),
     });
 
     if (!response.ok) {
