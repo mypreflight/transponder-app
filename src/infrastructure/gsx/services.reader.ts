@@ -86,6 +86,8 @@ function readCargo(published: unknown): CargoHold[] {
       unit: text(entry.unit) ?? '',
       done,
       total,
+      trip: count(entry.trip),
+      trips: count(entry.trips),
     });
   }
 

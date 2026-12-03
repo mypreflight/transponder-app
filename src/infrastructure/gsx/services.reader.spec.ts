@@ -45,8 +45,8 @@ describe('readServices, against a real boarding captured from GSX', () => {
 
   it('reads every cargo hold, which GSX reports per hold', () => {
     expect(find('boarding')?.cargo).toEqual([
-      { hold: 'front', unit: 'ULDs', done: 16, total: 20 },
-      { hold: 'rear', unit: 'ULDs', done: 16, total: 16 },
+      { hold: 'front', unit: 'ULDs', done: 16, total: 20, trip: 5, trips: 5 },
+      { hold: 'rear', unit: 'ULDs', done: 16, total: 16, trip: 4, trips: 4 },
     ]);
   });
 
@@ -135,7 +135,9 @@ describe('readServices, on what GSX might publish', () => {
           },
         },
       ])[0]?.cargo,
-    ).toEqual([{ hold: 'rear', unit: '', done: 1, total: 2 }]);
+    ).toEqual([
+      { hold: 'rear', unit: '', done: 1, total: 2, trip: null, trips: null },
+    ]);
   });
 
   it('survives entries that are not objects at all', () => {
