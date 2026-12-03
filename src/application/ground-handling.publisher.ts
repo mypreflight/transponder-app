@@ -4,11 +4,9 @@ import {
   type GroundHandlingReport,
   type HandledService,
   type HandlingState,
-  handlingStateOf,
-  isFinished,
   isHandledService,
+  isHandlingState,
   NO_COUNTS,
-  rememberCounts,
   sameCounts,
   settleHandlingState,
 } from '../domain/ground-handling';
@@ -124,25 +122,19 @@ export class GroundHandlingPublisher {
     service: GroundService,
     now: number,
   ): void {
-    const seen = handlingStateOf(service.state);
-
-    if (seen === null) {
+    if (!isHandlingState(service.state)) {
       return;
     }
 
     const track = this.trackOf(id);
-    const state = settleHandlingState(track.state, seen);
+    const state = settleHandlingState(track.state, service.state);
 
     if (state === null) {
       return;
     }
 
-    if (track.state !== null && isFinished(track.state) && !isFinished(state)) {
-      track.counts = NO_COUNTS;
-    }
-
     track.state = state;
-    track.counts = rememberCounts(track.counts, countsOf(service));
+    track.counts = countsOf(service);
 
     if (state !== track.sentState) {
       this.queue(id, state, track, now);
@@ -193,13 +185,7 @@ export class GroundHandlingPublisher {
     track.sentCounts = track.counts;
     track.nextAt = now + PROGRESS_INTERVAL_MS;
 
-    this.pending.set(id, {
-      service: id,
-      state,
-      passengers: track.counts.passengers,
-      bagsPercent: track.counts.bagsPercent,
-      holds: track.counts.holds,
-    });
+    this.pending.set(id, { service: id, state, ...track.counts });
   }
 
   private drain(): Promise<void> {

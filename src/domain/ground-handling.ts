@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type {
   CargoHold,
   GroundService,
@@ -6,13 +7,21 @@ import type {
   ServiceState,
 } from './ground-services';
 
-export type HandledService = 'boarding' | 'deboarding';
+const HANDLED_SERVICES = [
+  'boarding',
+  'deboarding',
+] as const satisfies readonly ServiceId[];
 
-export type HandlingState =
-  | 'requested'
-  | 'performing'
-  | 'completed'
-  | 'bypassed';
+const HANDLING_STATES = [
+  'requested',
+  'performing',
+  'completed',
+  'bypassed',
+] as const satisfies readonly ServiceState[];
+
+export type HandledService = (typeof HANDLED_SERVICES)[number];
+
+export type HandlingState = (typeof HANDLING_STATES)[number];
 
 export type HoldProgress = {
   hold: string;
@@ -42,25 +51,14 @@ export const NO_COUNTS: GroundHandlingCounts = {
 
 export const MAX_LABEL_LENGTH = 32;
 
-const HANDLING_STATES: Partial<Record<ServiceState, HandlingState>> = {
-  requested: 'requested',
-  performing: 'performing',
-  completed: 'completed',
-  bypassed: 'bypassed',
-};
-
 export function isHandledService(id: ServiceId): id is HandledService {
-  return id === 'boarding' || id === 'deboarding';
+  return HANDLED_SERVICES.some((handled) => handled === id);
 }
 
-export function handlingStateOf(
+export function isHandlingState(
   state: ServiceState | null,
-): HandlingState | null {
-  return state === null ? null : (HANDLING_STATES[state] ?? null);
-}
-
-export function isFinished(state: HandlingState): boolean {
-  return state === 'completed' || state === 'bypassed';
+): state is HandlingState {
+  return HANDLING_STATES.some((handled) => handled === state);
 }
 
 export function settleHandlingState(
@@ -95,22 +93,11 @@ export function countsOf(service: GroundService): GroundHandlingCounts {
   };
 }
 
-export function rememberCounts(
-  remembered: GroundHandlingCounts,
-  seen: GroundHandlingCounts,
-): GroundHandlingCounts {
-  return {
-    passengers: seen.passengers ?? remembered.passengers,
-    bagsPercent: seen.bagsPercent ?? remembered.bagsPercent,
-    holds: seen.holds.length > 0 ? seen.holds : remembered.holds,
-  };
-}
-
 export function sameCounts(
   one: GroundHandlingCounts,
   other: GroundHandlingCounts,
 ): boolean {
-  return JSON.stringify(one) === JSON.stringify(other);
+  return isDeepStrictEqual(one, other);
 }
 
 function holdOf(hold: CargoHold): HoldProgress[] {

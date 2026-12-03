@@ -1,9 +1,7 @@
 import {
   countsOf,
-  handlingStateOf,
   isHandledService,
-  NO_COUNTS,
-  rememberCounts,
+  isHandlingState,
   sameCounts,
   settleHandlingState,
 } from './ground-handling';
@@ -33,9 +31,9 @@ describe('the services shared as ground handling', () => {
   });
 
   it('never include a service GSX only offers', () => {
-    expect(handlingStateOf('requestable')).toBeNull();
-    expect(handlingStateOf(null)).toBeNull();
-    expect(handlingStateOf('performing')).toBe('performing');
+    expect(isHandlingState('requestable')).toBe(false);
+    expect(isHandlingState(null)).toBe(false);
+    expect(isHandlingState('performing')).toBe(true);
   });
 });
 
@@ -141,25 +139,7 @@ describe('countsOf', () => {
   });
 });
 
-describe('rememberCounts', () => {
-  it('keeps the last counts when GSX stops publishing them', () => {
-    const seen = countsOf(boarding());
-
-    expect(rememberCounts(seen, NO_COUNTS)).toEqual(seen);
-  });
-
-  it('takes newer counts as they come', () => {
-    const earlier = countsOf(boarding());
-    const later = countsOf(
-      boarding({ passengers: { done: 90, total: 180 }, cargo: [] }),
-    );
-
-    expect(rememberCounts(earlier, later)).toEqual({
-      ...earlier,
-      passengers: { done: 90, total: 180 },
-    });
-  });
-
+describe('sameCounts', () => {
   it('compares counts by value', () => {
     expect(sameCounts(countsOf(boarding()), countsOf(boarding()))).toBe(true);
     expect(

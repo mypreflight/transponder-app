@@ -241,7 +241,7 @@ describe('GroundHandlingPublisher', () => {
     ]);
   });
 
-  it('keeps the last counts on a completed boarding, once GSX empties the row', async () => {
+  it('leaves the last counts of a completed boarding to MyPreflight, once GSX empties the row', async () => {
     const { publisher, sent, gsx } = flying();
     gsx.services = [boardingRow()];
     await publisher.evaluate();
@@ -257,8 +257,11 @@ describe('GroundHandlingPublisher', () => {
     await publisher.evaluate();
 
     expect(sent[1]?.report).toEqual({
-      ...sent[0]?.report,
+      service: 'boarding',
       state: 'completed',
+      passengers: null,
+      bagsPercent: null,
+      holds: [],
     });
   });
 

@@ -362,33 +362,30 @@ export class FlightTrackerClient
     return this.postFromGsx(`/api/v1/flight/${flightId}/finish-offboarding`);
   }
 
-  async reportGroundHandling(
+  reportGroundHandling(
     flightId: string,
     report: GroundHandlingReport,
   ): Promise<void> {
-    const path = `/api/v1/flight/${flightId}/ground-handling`;
-    const response = await this.authorizedRequest(path, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        service: report.service,
-        state: report.state,
-        passengers: report.passengers,
-        bagsPercent: report.bagsPercent,
-        holds: report.holds,
-      }),
-    });
-
-    if (!response.ok) {
-      throw new Error(`request to ${path} failed with ${response.status}`);
-    }
+    return this.send(
+      'PUT',
+      `/api/v1/flight/${flightId}/ground-handling`,
+      report,
+    );
   }
 
-  private async postFromGsx(path: string): Promise<void> {
+  private postFromGsx(path: string): Promise<void> {
+    return this.send('POST', path, { source: 'gsx' });
+  }
+
+  private async send(
+    method: 'POST' | 'PUT',
+    path: string,
+    body: unknown,
+  ): Promise<void> {
     const response = await this.authorizedRequest(path, {
-      method: 'POST',
+      method,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source: 'gsx' }),
+      body: JSON.stringify(body),
     });
 
     if (!response.ok) {
