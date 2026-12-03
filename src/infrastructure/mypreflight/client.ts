@@ -4,6 +4,7 @@ import type {
   DeviceSignIn,
 } from '../../application/ports/device-sign-in';
 import type { FlightLifecycle } from '../../application/ports/flight-lifecycle';
+import type { GroundHandlingReporter } from '../../application/ports/ground-handling';
 import type {
   Presence,
   PresenceSource,
@@ -13,6 +14,7 @@ import {
   SessionExpiredError,
 } from '../../application/ports/session';
 import { type FlightStatus, toFlightStatus } from '../../domain/flight-status';
+import type { GroundHandlingReport } from '../../domain/ground-handling';
 import type { GsxSettings } from '../../domain/gsx-automation';
 import { isTransponderToken } from './session-token';
 import type { StoredSession, TokenStore } from './token-store';
@@ -70,7 +72,11 @@ const DEPARTURE = 'departure';
 const DESTINATION = 'destination';
 
 export class FlightTrackerClient
-  implements PresenceSource, FlightLifecycle, DeviceSignIn
+  implements
+    PresenceSource,
+    FlightLifecycle,
+    GroundHandlingReporter,
+    DeviceSignIn
 {
   private accessToken: string | null = null;
   private accessTokenExpiresAt = 0;
@@ -354,6 +360,28 @@ export class FlightTrackerClient
 
   finishOffboarding(flightId: string): Promise<void> {
     return this.postFromGsx(`/api/v1/flight/${flightId}/finish-offboarding`);
+  }
+
+  async reportGroundHandling(
+    flightId: string,
+    report: GroundHandlingReport,
+  ): Promise<void> {
+    const path = `/api/v1/flight/${flightId}/ground-handling`;
+    const response = await this.authorizedRequest(path, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        service: report.service,
+        state: report.state,
+        passengers: report.passengers,
+        bagsPercent: report.bagsPercent,
+        holds: report.holds,
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`request to ${path} failed with ${response.status}`);
+    }
   }
 
   private async postFromGsx(path: string): Promise<void> {
