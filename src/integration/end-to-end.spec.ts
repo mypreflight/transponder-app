@@ -23,6 +23,7 @@ import { GsxClient } from '../infrastructure/gsx/client';
 import { GroundServicesFeed } from '../application/ground-services.feed';
 import { GsxAutomation } from '../application/gsx-automation';
 import { GroundHandlingPublisher } from '../application/ground-handling.publisher';
+import { TransponderStatusPublisher } from '../application/transponder-status.publisher';
 import type { FlightStatus } from '../domain/flight-status';
 import boarding from '../infrastructure/gsx/fixtures/services-boarding.json';
 import { readServices } from '../infrastructure/gsx/services.reader';
@@ -1215,6 +1216,77 @@ describe('sharing the turnaround progress with the API', () => {
 
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain(`${GROUND_HANDLING} failed with 422`);
+  });
+});
+
+describe('sharing the Transponder status with the API', () => {
+  const TRANSPONDER_STATUS = `/api/v1/flight/${FLIGHT_ID}/transponder-status`;
+
+  let api: StubService;
+
+  const startApi = async (routes: Record<string, () => { status: number }>) => {
+    api = new StubService({
+      'POST /api/v1/auth/device': () => ({
+        status: 201,
+        body: deviceAuthorization(api.baseUrl),
+      }),
+      'POST /api/v1/auth/device/token': () => ({
+        status: 200,
+        body: { accessToken: 'access-1', refreshToken: 'refresh-1' },
+      }),
+      ...routes,
+    });
+
+    await api.start();
+  };
+
+  afterEach(async () => {
+    await api.stop();
+  });
+
+  const share = async (): Promise<string[]> => {
+    const flightTracker = new FlightTrackerClient(
+      api.baseUrl,
+      new InMemoryTokenStore(),
+    );
+    await signIn(flightTracker);
+
+    const lines: string[] = [];
+    const logger = new Logger('info', null, 'test', (line) => lines.push(line));
+    const publisher = new TransponderStatusPublisher(
+      flightTracker,
+      () => ({ simulator: 'connected', gsx: 'unsupported' }),
+      logger,
+    );
+    publisher.setFlight(FLIGHT_ID);
+    await publisher.evaluate();
+
+    return lines;
+  };
+
+  it('puts the status on the flight, in the shape the API takes', async () => {
+    await startApi({ [`PUT ${TRANSPONDER_STATUS}`]: () => ({ status: 204 }) });
+
+    await share();
+
+    const requests = api.requestsTo(TRANSPONDER_STATUS);
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.method).toBe('PUT');
+    expect(requests[0]?.authorization).toBe('Bearer access-1');
+    expect(JSON.parse(requests[0]?.body ?? '')).toEqual({
+      simulator: 'connected',
+      gsx: 'unsupported',
+    });
+  });
+
+  it('says nothing to the pilot when the API is too old to take the status', async () => {
+    await startApi({});
+
+    const lines = await share();
+
+    expect(api.requestsTo(TRANSPONDER_STATUS)).toHaveLength(1);
+    expect(lines).toEqual([]);
   });
 });
 

@@ -13,6 +13,10 @@ import {
   NotSignedInError,
   SessionExpiredError,
 } from '../../application/ports/session';
+import type {
+  TransponderStatusReport,
+  TransponderStatusReporter,
+} from '../../application/ports/transponder-status';
 import { type FlightStatus, toFlightStatus } from '../../domain/flight-status';
 import type { GroundHandlingReport } from '../../domain/ground-handling';
 import type { GsxSettings } from '../../domain/gsx-automation';
@@ -63,6 +67,8 @@ const SIGN_IN_TIMEOUT_MS = 10_000;
 
 const SIGN_OUT_TIMEOUT_MS = 5_000;
 
+const TRANSPONDER_STATUS_TIMEOUT_MS = 10_000;
+
 const MAX_DEVICE_NAME = 64;
 
 const DEFAULT_POLL_INTERVAL_SECONDS = 5;
@@ -76,6 +82,7 @@ export class FlightTrackerClient
     PresenceSource,
     FlightLifecycle,
     GroundHandlingReporter,
+    TransponderStatusReporter,
     DeviceSignIn
 {
   private accessToken: string | null = null;
@@ -373,6 +380,18 @@ export class FlightTrackerClient
     );
   }
 
+  reportTransponderStatus(
+    flightId: string,
+    report: TransponderStatusReport,
+  ): Promise<void> {
+    return this.send(
+      'PUT',
+      `/api/v1/flight/${flightId}/transponder-status`,
+      report,
+      AbortSignal.timeout(TRANSPONDER_STATUS_TIMEOUT_MS),
+    );
+  }
+
   private postFromGsx(path: string): Promise<void> {
     return this.send('POST', path, { source: 'gsx' });
   }
@@ -381,12 +400,16 @@ export class FlightTrackerClient
     method: 'POST' | 'PUT',
     path: string,
     body: unknown,
+    signal: AbortSignal | null = null,
   ): Promise<void> {
     const response = await this.authorizedRequest(path, {
       method,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal,
     });
+
+    await discard(response);
 
     if (!response.ok) {
       throw new Error(`request to ${path} failed with ${response.status}`);
