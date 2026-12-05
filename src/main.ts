@@ -56,6 +56,10 @@ import { PositionFeed } from './application/position.feed';
 import { GroundServicesFeed } from './application/ground-services.feed';
 import { GsxAutomation } from './application/gsx-automation';
 import { GroundHandlingPublisher } from './application/ground-handling.publisher';
+import {
+  TransponderStatusPublisher,
+  transponderStatusOf,
+} from './application/transponder-status.publisher';
 import { GsxClient } from './infrastructure/gsx/client';
 import { PresenceFeed } from './application/presence.feed';
 import {
@@ -166,6 +170,11 @@ async function bootstrap(): Promise<void> {
     api,
     () => groundFeed.services(),
     logger.child('gsx'),
+  );
+  const transponderStatus = new TransponderStatusPublisher(
+    api,
+    () => transponderStatusOf(status.snapshot(), config.gsx.enabled),
+    logger.child('status'),
   );
 
   if ((await api.storedSession()) === null) {
@@ -304,6 +313,7 @@ async function bootstrap(): Promise<void> {
         flight === null ? null : { id: flight.id, status: flight.status },
       );
       groundHandling.setFlight(flight?.id ?? null);
+      transponderStatus.setFlight(flight?.id ?? null);
 
       if (flight !== null && config.gsx.enabled) {
         await refreshGsxSettings();
@@ -327,6 +337,7 @@ async function bootstrap(): Promise<void> {
         groundFeed.setCurrentFlight(null);
         gsxAutomation.setFlight(null);
         groundHandling.setFlight(null);
+        transponderStatus.setFlight(null);
       } else {
         status.set('api', 'disconnected');
         status.setFault('api', describeError(error));
@@ -395,6 +406,7 @@ async function bootstrap(): Promise<void> {
         status.setService(null);
         applyCallsign(null);
         applySchedule(null);
+        transponderStatus.setFlight(null);
         logger.info('signed out: press s to sign in again');
 
         if (!revoked) {
@@ -583,6 +595,16 @@ async function bootstrap(): Promise<void> {
       while (!signal.aborted) {
         await pollCurrentFlight();
         await sleep(config.currentFlightPollIntervalMs);
+      }
+    },
+  });
+
+  supervisor.start({
+    name: 'transponder-status',
+    run: async (signal) => {
+      while (!signal.aborted) {
+        await transponderStatus.evaluate();
+        await sleep(1_000);
       }
     },
   });
