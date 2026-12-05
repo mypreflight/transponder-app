@@ -29,6 +29,8 @@ export type CargoHold = {
   unit: string;
   done: number;
   total: number;
+  trip: number | null;
+  trips: number | null;
 };
 
 export type FuelProgress = {

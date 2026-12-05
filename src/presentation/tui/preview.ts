@@ -42,7 +42,16 @@ export function previewFrame(version: string): string {
         operator: null,
         passengers: { done: 30, total: 122 },
         bagsPercent: 40,
-        cargo: [{ hold: 'front', unit: 'ULDs', done: 16, total: 20 }],
+        cargo: [
+          {
+            hold: 'front',
+            unit: 'ULDs',
+            done: 16,
+            total: 20,
+            trip: 5,
+            trips: 5,
+          },
+        ],
         fuel: null,
       },
       {
