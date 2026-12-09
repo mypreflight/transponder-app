@@ -18,6 +18,7 @@ export type Config = {
   discordApplicationId: string;
   simConnectRemote: SimConnectRemote | null;
   gsx: GsxEndpoint;
+  desktopShortcut: boolean;
   presencePollIntervalMs: number;
   currentFlightPollIntervalMs: number;
   versionPollIntervalMs: number;
@@ -67,6 +68,7 @@ export function loadConfig(
     ),
     simConnectRemote: simConnectRemote(env),
     gsx: gsxEndpoint(env),
+    desktopShortcut: flag(env.DESKTOP_SHORTCUT, true),
     presencePollIntervalMs: number(
       env.PRESENCE_POLL_INTERVAL_MS,
       DEFAULTS.presencePollIntervalMs,

@@ -19,6 +19,7 @@ import { ConsolePrompt } from './presentation/tui/prompt';
 import {
   appDirectory,
   ensureWritable,
+  isPackaged,
   resolveStorage,
   type Storage,
 } from './infrastructure/platform/paths';
@@ -76,6 +77,14 @@ import { openWindowsTray } from './presentation/tray/win32.tray';
 import { CAPTURE_FILE_NAME, fileSink } from './infrastructure/gsx/capture';
 import { CaptureSession } from './infrastructure/gsx/capture.session';
 import { gsxUrl } from './infrastructure/gsx/connection';
+import { DesktopShortcutKeeper } from './application/desktop-shortcut';
+import { WindowsDesktopShortcuts } from './infrastructure/platform/desktop-shortcut';
+import {
+  FileShortcutMarker,
+  InMemoryShortcutMarker,
+  SHORTCUT_MARKER_FILE,
+} from './infrastructure/platform/shortcut-marker';
+import type { ShortcutMarker } from './application/ports/desktop-shortcut';
 
 const SESSION_FILE = 'session.json';
 
@@ -516,6 +525,14 @@ async function bootstrap(): Promise<void> {
     process.stdout.on('resize', () => dashboard.resize());
   }
 
+  if (config.desktopShortcut && process.platform === 'win32' && isPackaged()) {
+    void new DesktopShortcutKeeper(
+      new WindowsDesktopShortcuts(),
+      shortcutMarkerFor(storage),
+      logger.child('shortcut'),
+    ).keep(process.execPath, version());
+  }
+
   supervisor.start({
     name: 'simulator',
     run: async (signal) => {
@@ -688,6 +705,12 @@ function tokenStoreFor(storage: Storage): TokenStore {
   return secrets === null
     ? new FileTokenStore(join(storage.directory, SESSION_FILE))
     : new SecretTokenStore(secrets);
+}
+
+function shortcutMarkerFor(storage: Storage): ShortcutMarker {
+  return storage.writable
+    ? new FileShortcutMarker(join(storage.directory, SHORTCUT_MARKER_FILE))
+    : new InMemoryShortcutMarker();
 }
 
 async function fetchRelease(): Promise<void> {

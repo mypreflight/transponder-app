@@ -5,9 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const SOURCE = 'assets/icon.svg';
+const SMALL_SOURCE = 'assets/icon-small.svg';
 const OUTFILE = 'assets/icon.ico';
 
 const SIZES = [256, 128, 64, 48, 32, 16];
+const LARGEST_SMALL_SIZE = 32;
 
 const PNG_MAGIC = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
@@ -217,7 +219,11 @@ const workspace = mkdtempSync(join(tmpdir(), 'ft-icon-'));
 try {
   const frames = SIZES.map((size) => {
     const png = decodePng(
-      rasterise(SOURCE, size, join(workspace, `${size}.png`)),
+      rasterise(
+        size <= LARGEST_SMALL_SIZE ? SMALL_SOURCE : SOURCE,
+        size,
+        join(workspace, `${size}.png`),
+      ),
     );
 
     if (png.width !== size || png.height !== size) {
