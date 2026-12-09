@@ -169,7 +169,7 @@ describe('renderFrame', () => {
   it('keeps every key on the line while signing in, with the log open', () => {
     const line = plain(80, signingIn, [], true).split('\n').at(-1) ?? '';
 
-    expect(line).toContain('[d] hide debug');
+    expect(line).toContain('[d] debug');
     expect(line.trimEnd().length).toBeLessThanOrEqual(80);
   });
 
@@ -415,6 +415,39 @@ describe('renderFrame', () => {
       expect(line).toContain('[d]');
       expect(line.trimEnd().length).toBeLessThanOrEqual(80);
     }
+  });
+
+  it('offers to stop debug mode while it runs, still on one line', () => {
+    const line =
+      plain(
+        80,
+        (status) => {
+          signedIn(status);
+          status.setDebugLog('C:\\MyPreflight\\log-09-12-2026-LH433.txt');
+        },
+        [],
+        true,
+      )
+        .split('\n')
+        .at(-1) ?? '';
+
+    expect(line).toContain('[d] stop debug');
+    expect(line.trimEnd().length).toBeLessThanOrEqual(80);
+  });
+
+  it('names the file debug mode writes to', () => {
+    const lines = plain(120, (status) => {
+      signedIn(status);
+      status.setDebugLog('C:\\MyPreflight\\log-09-12-2026-LH433.txt');
+    });
+
+    expect(lines).toContain(
+      'debug — every log line goes to C:\\MyPreflight\\log-09-12-2026-LH433.txt — press [d] to stop',
+    );
+  });
+
+  it('says nothing about debug mode while it is off', () => {
+    expect(plain(120, signedIn)).not.toContain('every log line goes to');
   });
 
   it('marks the key brighter than the words around it', () => {

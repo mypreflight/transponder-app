@@ -45,6 +45,7 @@ export type StatusSnapshot = {
   latestRelease: string | null;
   update: UpdateStatus;
   storageFault: string | null;
+  debugLog: string | null;
   crew: Crew | null;
   signIn: SignInCode | null;
   service: CurrentService | null;
@@ -89,6 +90,7 @@ export class StatusRegistry {
   private latestRelease: string | null = null;
   private update: UpdateStatus = { phase: 'idle' };
   private storageFault: string | null = null;
+  private debugLog: string | null = null;
   private crew: Crew | null = null;
   private signIn: SignInCode | null = null;
   private service: CurrentService | null = null;
@@ -134,6 +136,10 @@ export class StatusRegistry {
 
   setStorageFault(message: string | null): void {
     this.storageFault = message;
+  }
+
+  setDebugLog(path: string | null): void {
+    this.debugLog = path;
   }
 
   setCrew(crew: Crew | null): void {
@@ -205,6 +211,7 @@ export class StatusRegistry {
       latestRelease: this.latestRelease,
       update: this.update,
       storageFault: this.storageFault,
+      debugLog: this.debugLog,
       crew: this.crew,
       signIn: this.signIn,
       service: this.service,

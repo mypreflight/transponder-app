@@ -22,6 +22,12 @@ export const GSX_AUTOMATION_OFF: GsxSettings = {
   autoDeboardingEnabled: false,
 };
 
+export function describeGsxSettings(settings: GsxSettings): string {
+  const onOff = (enabled: boolean): string => (enabled ? 'on' : 'off');
+
+  return `integration ${onOff(settings.integrationEnabled)}, auto-boarding ${onOff(settings.autoBoardingEnabled)}, auto-deboarding ${onOff(settings.autoDeboardingEnabled)}`;
+}
+
 export function stepToTake(
   services: GroundService[],
   status: FlightStatus | null,

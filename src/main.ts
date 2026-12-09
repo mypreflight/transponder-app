@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { loadConfig } from './infrastructure/config/config';
 import { envFilePaths, loadEnvFiles } from './infrastructure/config/env-file';
 import { type LogSink, Logger, streamSink } from './infrastructure/logger';
+import { DebugLog } from './infrastructure/debug-log';
 import { Dashboard } from './presentation/tui/dashboard';
 import { previewFrame } from './presentation/tui/preview';
 import { useUtf8Console } from './infrastructure/platform/console-encoding';
@@ -50,6 +51,7 @@ import { AdsbClient } from './infrastructure/adsb/client';
 import { IpcPresenceWriter } from './infrastructure/discord/ipc-presence.writer';
 import { isPlausibleCallsign } from './domain/callsign';
 import type { FlightStatus } from './domain/flight-status';
+import { describeGsxSettings } from './domain/gsx-automation';
 import { TransponderSchedule } from './domain/transponder-schedule';
 import { PositionQueue } from './domain/position-queue';
 import { RatePolicy } from './domain/rate-policy';
@@ -96,11 +98,21 @@ async function bootstrap(): Promise<void> {
   const status = new StatusRegistry();
 
   let logSink: LogSink = streamSink;
+  const debugLog = new DebugLog({
+    directory: storage.writable ? storage.directory : null,
+    callsign: () => {
+      const snapshot = status.snapshot();
+
+      return snapshot.service?.callsign ?? snapshot.callsign;
+    },
+    onPath: (path) => status.setDebugLog(path),
+  });
   const logger = new Logger(
     config.logLevel,
     storage.writable ? config.logFilePath : null,
     'app',
     (line) => logSink(line),
+    debugLog,
   );
   const supervisor = new Supervisor(logger);
 
@@ -284,15 +296,33 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  let gsxSettingsSeen: string | null = null;
+
+  const noteGsxSettings = (seen: string, log: (line: string) => void): void => {
+    if (seen !== gsxSettingsSeen) {
+      gsxSettingsSeen = seen;
+      log(seen);
+    }
+  };
+
   const refreshGsxSettings = async (): Promise<void> => {
     try {
       const settings = await api.getGsxSettings();
       gsxAutomation.setSettings(settings);
       groundHandling.setSettings(settings);
+      noteGsxSettings(
+        `GSX settings from MyPreflight: ${describeGsxSettings(settings)}`,
+        (line) => logger.info(line),
+      );
     } catch (error) {
-      logger.debug(`could not read the GSX settings: ${describeError(error)}`);
+      noteGsxSettings(
+        `could not read the GSX settings, so GSX automation keeps its last settings: ${describeError(error)}`,
+        (line) => logger.warn(line),
+      );
     }
   };
+
+  let flightSeen: string | null = null;
 
   const pollCurrentFlight = async (): Promise<void> => {
     try {
@@ -303,6 +333,16 @@ async function bootstrap(): Promise<void> {
         me.currentFlightId === null
           ? null
           : await api.getFlight(me.currentFlightId);
+
+      const seen =
+        flight === null
+          ? 'MyPreflight has no current flight for you'
+          : `current flight ${flight.callsign} (${flight.id}) is ${flight.status ?? 'in a status this version does not know'}`;
+
+      if (seen !== flightSeen) {
+        flightSeen = seen;
+        logger.debug(seen);
+      }
 
       status.setService(
         flight === null
@@ -433,6 +473,29 @@ async function bootstrap(): Promise<void> {
     );
   };
 
+  const toggleDebug = (): void => {
+    if (debugLog.isEnabled) {
+      logger.info('debug mode off');
+      debugLog.disable();
+
+      return;
+    }
+
+    const path = debugLog.enable();
+
+    if (path === null) {
+      logger.warn(
+        `debug mode is off: cannot write to ${storage.directory}; move the app to a folder you own, or point DATA_DIR at one`,
+      );
+
+      return;
+    }
+
+    logger.info(
+      `debug mode on: every log line from this run goes to ${path}, a new file each day and flight`,
+    );
+  };
+
   const toggleTransmitting = (): void => {
     positionFeed.setTransmitting(!positionFeed.isTransmitting);
   };
@@ -521,6 +584,7 @@ async function bootstrap(): Promise<void> {
       onTransmit: toggleTransmitting,
       onRefresh: refreshCurrentFlight,
       onUpdate: downloadRelease,
+      onDebug: toggleDebug,
     });
     process.stdout.on('resize', () => dashboard.resize());
   }
@@ -592,7 +656,11 @@ async function bootstrap(): Promise<void> {
       name: 'gsx',
       run: (signal) =>
         new GsxClient(
-          { host: config.gsx.host, port: config.gsx.port },
+          {
+            host: config.gsx.host,
+            port: config.gsx.port,
+            logger: logger.child('gsx'),
+          },
           {
             onStatus: (gsxStatus) => groundFeed.setStatus(gsxStatus),
             onServices: (services) => {

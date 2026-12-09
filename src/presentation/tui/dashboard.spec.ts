@@ -99,8 +99,17 @@ function handlers(
     onTransmit: () => undefined,
     onRefresh: () => undefined,
     onUpdate: () => undefined,
+    onDebug: () => undefined,
     ...overrides,
   };
+}
+
+function toggleDebug(status: StatusRegistry): void {
+  status.setDebugLog(
+    status.snapshot().debugLog === null
+      ? 'C:\\MyPreflight\\log-09-12-2026-LH433.txt'
+      : null,
+  );
 }
 
 function type(input: FakeInput, text: string): void {
@@ -303,9 +312,9 @@ describe('Dashboard', () => {
     expect(typed).toEqual(['LOT1']);
   });
 
-  it('shows and hides the debug pane on the toggle key', () => {
-    const { out, input, view } = dashboard();
-    view.start(handlers());
+  it('starts debug mode and opens the log on d, then stops it and closes the log', () => {
+    const { out, input, status, view } = dashboard();
+    view.start(handlers({ onDebug: () => toggleDebug(status) }));
     view.append('20:14:22 WARN  something happened');
 
     input.press('d');
@@ -316,19 +325,55 @@ describe('Dashboard', () => {
     view.stop();
 
     expect(shown).toContain('something happened');
+    expect(shown).toContain('log-09-12-2026-LH433.txt');
     expect(hidden).not.toContain('something happened');
+    expect(status.snapshot().debugLog).toBeNull();
   });
 
   it('accepts the debug key in upper case too', () => {
-    const { out, input, view } = dashboard();
-    view.start(handlers());
+    const { out, input, status, view } = dashboard();
+    let presses = 0;
+    view.start(
+      handlers({
+        onDebug: () => {
+          presses += 1;
+          toggleDebug(status);
+        },
+      }),
+    );
     view.append('a log line');
     out.written = [];
 
     input.press('D');
     view.stop();
 
+    expect(presses).toBe(1);
     expect(out.all).toContain('a log line');
+  });
+
+  it('keeps the log open when debug mode could not start, so the reason shows', () => {
+    const { out, input, view } = dashboard();
+    view.start(handlers());
+    view.append('cannot write the debug log');
+    out.written = [];
+
+    input.press('d');
+    view.stop();
+
+    expect(out.all).toContain('cannot write the debug log');
+  });
+
+  it('closes that log again on the next press when debug mode still cannot start', () => {
+    const { out, input, view } = dashboard();
+    view.start(handlers());
+    view.append('cannot write the debug log');
+
+    input.press('d');
+    out.written = [];
+    input.press('d');
+    view.stop();
+
+    expect(out.all).not.toContain('cannot write the debug log');
   });
 
   it('ignores keys it has no use for', () => {
