@@ -428,9 +428,9 @@ describe('renderFrame', () => {
       expect(plain(88, boarding)).toMatch(/jetway {6}DONE {15}docked/);
     });
 
-    it('fills the bar from the fuel GSX has loaded', () => {
-      expect(
-        plain(88, (status) =>
+    it('draws no bar for refuelling, because GSX moves its own target as it goes', () => {
+      const row =
+        plainLines(88, (status) =>
           status.setGroundHandling(
             'connected',
             [
@@ -447,8 +447,10 @@ describe('renderFrame', () => {
             ],
             { airport: null, parking: null },
           ),
-        ),
-      ).toContain('refueling   RUNNING  ████░░░░  2500 kg loaded');
+        ).find((line) => line.includes('refueling')) ?? '';
+
+      expect(row).toMatch(/refueling {3}RUNNING {12}2500 kg loaded/);
+      expect(row).not.toContain('█');
     });
 
     it('drops the bars when the box is narrow', () => {

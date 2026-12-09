@@ -510,10 +510,6 @@ function progress(service: GroundService): number | null {
     }
   }
 
-  if (service.fuel !== null && (service.fuel.aircraftTotal ?? 0) > 0) {
-    shares.push(service.fuel.loaded / (service.fuel.aircraftTotal ?? 1));
-  }
-
   return shares.length === 0
     ? null
     : Math.min(Math.max(Math.min(...shares), 0), 1);
