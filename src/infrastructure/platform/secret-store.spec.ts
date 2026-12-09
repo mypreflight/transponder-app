@@ -3,11 +3,7 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  type CommandResult,
-  type CommandRunner,
-  runCommand,
-} from './command-runner';
+import type { CommandResult, CommandRunner } from './command-runner';
 import {
   DpapiSecretStore,
   KeychainSecretStore,
@@ -124,6 +120,25 @@ const onWindows = process.platform === 'win32' ? describe : describe.skip;
 
 onWindows('DpapiSecretStore against Windows', () => {
   const POWERSHELL_TIMEOUT_MS = 60_000;
+  const launchedFromExplorer = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([name]) => name.toLowerCase() !== 'psmodulepath',
+    ),
+  );
+  const run: CommandRunner = (file, args) =>
+    new Promise((resolve) => {
+      execFile(
+        file,
+        args,
+        { windowsHide: true, env: launchedFromExplorer },
+        (error, stdout) => {
+          resolve({
+            stdout: stdout.toString().trim(),
+            status: error === null ? 'ok' : 'failed',
+          });
+        },
+      );
+    });
   let directory: string;
 
   beforeEach(async () => {
@@ -134,8 +149,12 @@ onWindows('DpapiSecretStore against Windows', () => {
     await rm(directory, { recursive: true, force: true });
   });
 
+  function sessionFile(): string {
+    return join(directory, 'session.secret');
+  }
+
   async function isHidden(path: string): Promise<boolean> {
-    const result = await runCommand('powershell.exe', [
+    const result = await run('powershell.exe', [
       '-NoProfile',
       '-NonInteractive',
       '-Command',
@@ -148,45 +167,17 @@ onWindows('DpapiSecretStore against Windows', () => {
   it(
     'keeps the session hidden and readable across a token refresh',
     async () => {
-      const debugRun: CommandRunner = (file, args) =>
-        new Promise((resolve) => {
-          execFile(
-            file,
-            args,
-            { windowsHide: true },
-            (error, stdout, stderr) => {
-              console.log(
-                JSON.stringify({
-                  command: args[args.length - 1],
-                  error: error?.message ?? null,
-                  stdout: stdout.toString(),
-                  stderr: stderr.toString(),
-                }),
-              );
-              resolve({
-                stdout: stdout.toString().trim(),
-                status: error === null ? 'ok' : 'failed',
-              });
-            },
-          );
-        });
-      const store = new DpapiSecretStore(directory, debugRun);
+      const store = new DpapiSecretStore(directory, run);
 
       await store.write('session', 'refresh-1');
 
-      console.log(
-        JSON.stringify({
-          exists: existsSync(join(directory, 'session.secret')),
-          hidden: await isHidden(join(directory, 'session.secret')),
-        }),
-      );
-
+      expect(await isHidden(sessionFile())).toBe(true);
       expect(await store.read('session')).toBe('refresh-1');
 
       await store.write('session', 'refresh-2');
 
+      expect(await isHidden(sessionFile())).toBe(true);
       expect(await store.read('session')).toBe('refresh-2');
-      expect(await isHidden(join(directory, 'session.secret'))).toBe(true);
     },
     POWERSHELL_TIMEOUT_MS,
   );
@@ -194,12 +185,15 @@ onWindows('DpapiSecretStore against Windows', () => {
   it(
     'removes the hidden session on sign-out',
     async () => {
-      const store = new DpapiSecretStore(directory);
+      const store = new DpapiSecretStore(directory, run);
 
       await store.write('session', 'refresh-1');
+
+      expect(existsSync(sessionFile())).toBe(true);
+
       await store.clear('session');
 
-      expect(existsSync(join(directory, 'session.secret'))).toBe(false);
+      expect(existsSync(sessionFile())).toBe(false);
       expect(await store.read('session')).toBeNull();
     },
     POWERSHELL_TIMEOUT_MS,
