@@ -160,4 +160,11 @@ describe('loadConfig', () => {
       true,
     );
   });
+
+  it('keeps a desktop shortcut unless told not to', () => {
+    expect(loadConfig(minimal).desktopShortcut).toBe(true);
+    expect(
+      loadConfig({ ...minimal, DESKTOP_SHORTCUT: 'false' }).desktopShortcut,
+    ).toBe(false);
+  });
 });

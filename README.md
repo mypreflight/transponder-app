@@ -56,21 +56,27 @@ No installer, nothing to configure.
 3. Start the simulator, and Discord if you use it.
 4. Start the app by double-click. It opens MyPreflight in your browser: sign in
    there and approve the code the app shows.
-5. Your flight is going to be tracked automatically!
+5. Your flight is going to be tracked automatically! From now on, start it from
+   the **MyPreflight Transponder** shortcut it puts on your desktop.
 
 ### Portable, and it stays that way
 
 Everything the app writes lives in the folder the executable sits in, whichever
 directory you happen to launch it from:
 
-| File                            | What it holds                                          |
-|---------------------------------|--------------------------------------------------------|
-| `session.secret`                | your refresh token, encrypted with Windows DPAPI       |
-| `mypreflight-transponder.log`   | the rolling log, capped at 5 MB plus one rotation      |
-| `.env`                          | optional overrides, only if you write one              |
+| File                            | What it holds                                                      |
+|---------------------------------|--------------------------------------------------------------------|
+| `session.secret`                | your refresh token, encrypted with Windows DPAPI, in a hidden file |
+| `desktop-shortcut.placed`       | a hidden, empty marker: the desktop shortcut was put there once    |
+| `simple-view.chosen`            | a hidden, empty marker: you switched to the simple view            |
+| `mypreflight-transponder.log`   | the rolling log, capped at 5 MB plus one rotation                  |
+| `log-DD-MM-YYYY-CALLSIGN.txt`   | everything the app logged while debug mode was on, see below       |
+| `.env`                          | optional overrides, only if you write one                          |
 
-Nothing goes to `%APPDATA%`, nothing goes into the registry, no service is
-registered and no shortcut is created. Deleting the folder uninstalls the app.
+Nothing goes to `%APPDATA%`, nothing goes into the registry and no service is
+registered. The one thing outside the folder is the **MyPreflight Transponder**
+shortcut on your desktop. Deleting the folder and that shortcut uninstalls the
+app.
 Carry the folder on a stick if you like; the session is the one thing that does
 not travel, because DPAPI ties it to the Windows account that signed in, so on a
 different machine the app simply asks you to sign in again.
@@ -79,6 +85,21 @@ If the folder cannot be written to — `C:\Program Files`, a read-only stick, a
 locked share — the app says so on the dashboard and runs anyway, without a log
 and without remembering the session. Move it somewhere you own, or point
 `DATA_DIR` at a folder you can write to.
+
+### The desktop shortcut
+
+The first time the app starts, it puts a **MyPreflight Transponder** shortcut on
+your desktop. Each time it starts after that, it makes sure the shortcut opens
+the newest version you have started, so once you have started an update, the
+shortcut opens it from then on:
+
+- a newer version started from anywhere takes the shortcut over;
+- an older version started by hand leaves it alone, unless the file the shortcut
+  opens is gone;
+- a shortcut you deleted stays deleted, and one of the same name that the app
+  did not make is never touched.
+
+Set `DESKTOP_SHORTCUT=false` to keep the app off your desktop altogether.
 
 ### Updates
 
@@ -95,6 +116,11 @@ than over it, and checks the download against the checksum GitHub publishes
 before keeping it. Then quit the app and swap the executable for the new one —
 it never replaces itself while running, and never restarts on its own.
 
+Move the new file into the app's folder and start it once: the desktop shortcut
+follows it, and your session and log stay where they are. Starting it straight
+from Downloads works too, and the shortcut follows it there, but Downloads then
+keeps its own session, so the app asks you to sign in once more.
+
 For an unattended machine, `mypreflight-transponder.exe --download-update` does
 the same thing and exits: nothing to download, or the path it wrote.
 
@@ -103,20 +129,41 @@ the same thing and exits: nothing to download, or the path it wrote.
 Start a flight in the platform first. The callsign comes from that flight, so
 nothing is published without one.
 
-The dashboard has five sections: who is signed in, the current flight, the
-transponder, Discord, and the state of both services. A sixth appears while
-GSX is working your aircraft.
+The dashboard opens with who is signed in, the app's version and one line on
+everything it talks to: the simulator, MyPreflight's tracker, the ADS-B receiver
+and Discord. A filled dot means connected; anything else says what is wrong with
+a shape you can read without colour. Below it the transponder reads like the face
+of one, then comes the current flight with what Discord shows, and the ground
+services while GSX works your aircraft. The keys sit on the bottom row of the
+window, and the log, when it is open, fills the space in between.
 
 ```
-╭─ 3 XPNDR ─────────────────╮╭─ 4 COMMS ─────────────────────────────────────╮
-│ sim:      ● connected     ││ discord:  ● connected                         │
-│ callsign: [LH455]         ││ presence: [ON]                                │
-│ tail:     [SP-LVD]        ││ BER -> WAW                                    │
-│ squawk:   [2000]          ││ Cruise, landing at 15:50z                     │
-│ mode:     [MODE C]        ││                                               │
-│ spd:      451kt           ││                                               │
-│ call:     11:30:30z       ││                                               │
-╰───────────────────────────╯╰───────────────────────────────────────────────╯
+  MYPREFLIGHT · transponder                               Rick Doe · v1.10.0
+  ● sim   ● tracker 3.108.0   ● adsb 1.2.9   ● discord           presence on
+
+╭─ XPNDR ────────────────────────────────────────────────────────────────────╮
+│ AAL4908     2000       MODE C     N720AN    0 kt    12:41:10z              │
+│ callsign    squawk    mode        tail      GS      last report            │
+╰────────────────────────────────────────────────────────────────────────────╯
+╭─ FLIGHT ───────────────────────────────────────────────────────────────────╮
+│ AAL4908   BOS → PHL                                                        │
+│ airframe B77W   tail N720AN                                                │
+│ discord  Boston (BOS) -> Philadelphia (PHL) · Boarding, takeoff at 13:15 … │
+╰────────────────────────────────────────────────────────────────────────────╯
+```
+
+Press `v` for the simple view: the wordmark and the four readings a transponder
+shows, nothing else. Anything you have to act on, such as a sign-in code or a
+fault, still appears below them. The app remembers the view you chose for the
+next start.
+
+```
+  MYPREFLIGHT · transponder                                          v1.10.0
+
+  CALLSIGN    AAL4908
+  SQUAWK      2000
+  MODE         MODE C
+  TAIL        N720AN
 ```
 
 ### Signing in
@@ -151,17 +198,17 @@ what is happening on the dashboard: who is boarding, how many are aboard, how th
 holds are filling, how much fuel has gone in.
 
 ```
-╭─ 6 GROUND ────────────────────────────────────────────────────────────────╮
-│ EDDB · Gate A15                                                           │
-│ boarding   [RUNNING]    30/122 pax · bags 40% · front 16/20 ULDs           │
-│ refueling  [RUNNING]    2221 kg loaded                                     │
-│ jetway     [DONE]       docked                                             │
-╰───────────────────────────────────────────────────────────────────────────╯
+╭─ GROUND ───────────────────────────────────────────────── KBOS · Gate B30 ─╮
+│ catering    DONE                                                           │
+│ refueling   RUNNING            9840 kg loaded                              │
+│ boarding    RUNNING  ███░░░░░  112/296 pax · bags 40%                      │
+│ jetway      DONE               docked                                      │
+╰────────────────────────────────────────────────────────────────────────────╯
 ```
 
 It is entirely optional and it reads only — nothing is ever sent to GSX, and no
 service is requested, bypassed or cancelled on your behalf. If GSX is not
-installed the section simply never appears and nothing reports a fault.
+installed the box simply never appears and nothing reports a fault.
 
 With the GSX integration turned on in your MyPreflight settings, the app also
 acts on what it reads: when you request boarding through GSX on a checked-in
@@ -179,8 +226,9 @@ the counts every few seconds. With the integration off, nothing is shared.
 
 The app looks for GSX on this machine every twenty seconds, so starting GSX after
 the app, or restarting it mid-flight, is picked up on its own. It needs a GSX new
-enough to advertise its service feed; an older one connects and says so rather
-than showing half a turnaround.
+enough to advertise its service feed. One that answers without the feed, or
+without saying hello, is reported as such, and the app asks again twenty seconds
+later, so a GSX still loading is picked up once it offers the feed.
 
 Set `GSX_ENABLED=false` to switch the whole thing off, or `GSX_HOST` and
 `GSX_PORT` if GSX runs on a different machine from the app.
@@ -214,8 +262,25 @@ touchdown are always published on the second they happen.
 | `t`   | switch the transponder between `MODE C` and `STBY` by hand                        |
 | `c`   | publish under a callsign you type, rather than the flight's                       |
 | `r`   | read the current flight again, without waiting for the poll                       |
-| `d`   | show the log                                                                      |
+| `d`   | turn debug mode on or off                                                         |
+| `v`   | switch between the full dashboard and the simple view                             |
 | `u`   | download a newer release, when there is one                                       |
+
+### Debug mode
+
+Press `d` and the app opens its log on the dashboard and writes every line it
+logs, debug detail included, to a text file beside the executable named after
+the day and the flight, such as `log-12-12-2026-LH433.txt` for LH433 on
+12 December 2026. The file starts with what the app logged earlier in the run, so
+a problem that began before you pressed `d` is in it too. With no flight yet the
+callsign reads `no-flight`, and a new flight or midnight starts a new file. The
+log's heading names the file while debug mode is on (the simple view names it
+above the keys); press `d` again to stop.
+
+In debug mode the GSX lines say what GSX offered when the app connected, every
+snapshot and change it sent, and why the app did or did not start boarding or
+deboarding. Send the file along with a bug report. Tokens are redacted the same
+way as in the everyday log.
 
 ## Development
 

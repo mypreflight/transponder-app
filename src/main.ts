@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { loadConfig } from './infrastructure/config/config';
 import { envFilePaths, loadEnvFiles } from './infrastructure/config/env-file';
 import { type LogSink, Logger, streamSink } from './infrastructure/logger';
+import { DebugLog } from './infrastructure/debug-log';
 import { Dashboard } from './presentation/tui/dashboard';
 import { previewFrame } from './presentation/tui/preview';
 import { useUtf8Console } from './infrastructure/platform/console-encoding';
@@ -19,6 +20,7 @@ import { ConsolePrompt } from './presentation/tui/prompt';
 import {
   appDirectory,
   ensureWritable,
+  isPackaged,
   resolveStorage,
   type Storage,
 } from './infrastructure/platform/paths';
@@ -49,6 +51,7 @@ import { AdsbClient } from './infrastructure/adsb/client';
 import { IpcPresenceWriter } from './infrastructure/discord/ipc-presence.writer';
 import { isPlausibleCallsign } from './domain/callsign';
 import type { FlightStatus } from './domain/flight-status';
+import { describeGsxSettings } from './domain/gsx-automation';
 import { TransponderSchedule } from './domain/transponder-schedule';
 import { PositionQueue } from './domain/position-queue';
 import { RatePolicy } from './domain/rate-policy';
@@ -76,6 +79,20 @@ import { openWindowsTray } from './presentation/tray/win32.tray';
 import { CAPTURE_FILE_NAME, fileSink } from './infrastructure/gsx/capture';
 import { CaptureSession } from './infrastructure/gsx/capture.session';
 import { gsxUrl } from './infrastructure/gsx/connection';
+import { DesktopShortcutKeeper } from './application/desktop-shortcut';
+import { WindowsDesktopShortcuts } from './infrastructure/platform/desktop-shortcut';
+import {
+  FileShortcutMarker,
+  InMemoryShortcutMarker,
+  SHORTCUT_MARKER_FILE,
+} from './infrastructure/platform/shortcut-marker';
+import type { ShortcutMarker } from './application/ports/desktop-shortcut';
+import type { ViewPreference } from './application/ports/dashboard-view';
+import {
+  FileViewPreference,
+  InMemoryViewPreference,
+  SIMPLE_VIEW_MARKER_FILE,
+} from './infrastructure/platform/view-preference';
 
 const SESSION_FILE = 'session.json';
 
@@ -87,11 +104,21 @@ async function bootstrap(): Promise<void> {
   const status = new StatusRegistry();
 
   let logSink: LogSink = streamSink;
+  const debugLog = new DebugLog({
+    directory: storage.writable ? storage.directory : null,
+    callsign: () => {
+      const snapshot = status.snapshot();
+
+      return snapshot.service?.callsign ?? snapshot.callsign;
+    },
+    onPath: (path) => status.setDebugLog(path),
+  });
   const logger = new Logger(
     config.logLevel,
     storage.writable ? config.logFilePath : null,
     'app',
     (line) => logSink(line),
+    debugLog,
   );
   const supervisor = new Supervisor(logger);
 
@@ -275,15 +302,33 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  let gsxSettingsSeen: string | null = null;
+
+  const noteGsxSettings = (seen: string, log: (line: string) => void): void => {
+    if (seen !== gsxSettingsSeen) {
+      gsxSettingsSeen = seen;
+      log(seen);
+    }
+  };
+
   const refreshGsxSettings = async (): Promise<void> => {
     try {
       const settings = await api.getGsxSettings();
       gsxAutomation.setSettings(settings);
       groundHandling.setSettings(settings);
+      noteGsxSettings(
+        `GSX settings from MyPreflight: ${describeGsxSettings(settings)}`,
+        (line) => logger.info(line),
+      );
     } catch (error) {
-      logger.debug(`could not read the GSX settings: ${describeError(error)}`);
+      noteGsxSettings(
+        `could not read the GSX settings, so GSX automation keeps its last settings: ${describeError(error)}`,
+        (line) => logger.warn(line),
+      );
     }
   };
+
+  let flightSeen: string | null = null;
 
   const pollCurrentFlight = async (): Promise<void> => {
     try {
@@ -294,6 +339,16 @@ async function bootstrap(): Promise<void> {
         me.currentFlightId === null
           ? null
           : await api.getFlight(me.currentFlightId);
+
+      const seen =
+        flight === null
+          ? 'MyPreflight has no current flight for you'
+          : `current flight ${flight.callsign} (${flight.id}) is ${flight.status ?? 'in a status this version does not know'}`;
+
+      if (seen !== flightSeen) {
+        flightSeen = seen;
+        logger.debug(seen);
+      }
 
       status.setService(
         flight === null
@@ -346,14 +401,19 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  const viewPreference = viewPreferenceFor(storage);
   const dashboard =
     process.stdout.isTTY === true
       ? new Dashboard(
           new Screen(process.stdout),
           status,
           process.env.APP_VERSION ?? 'dev',
-          () => process.stdout.columns ?? 80,
+          () => ({
+            columns: process.stdout.columns ?? 80,
+            rows: process.stdout.rows ?? null,
+          }),
           process.stdin,
+          await viewPreference.read(),
         )
       : null;
 
@@ -421,6 +481,29 @@ async function bootstrap(): Promise<void> {
         logger.error(`sign-out failed: ${describeError(error)}`);
         dashboard?.revealLogs();
       },
+    );
+  };
+
+  const toggleDebug = (): void => {
+    if (debugLog.isEnabled) {
+      logger.info('debug mode off');
+      debugLog.disable();
+
+      return;
+    }
+
+    const path = debugLog.enable();
+
+    if (path === null) {
+      logger.warn(
+        `debug mode is off: cannot write to ${storage.directory}; move the app to a folder you own, or point DATA_DIR at one`,
+      );
+
+      return;
+    }
+
+    logger.info(
+      `debug mode on: every log line from this run goes to ${path}, a new file each day and flight`,
     );
   };
 
@@ -512,8 +595,24 @@ async function bootstrap(): Promise<void> {
       onTransmit: toggleTransmitting,
       onRefresh: refreshCurrentFlight,
       onUpdate: downloadRelease,
+      onDebug: toggleDebug,
+      onView: (view) => {
+        void viewPreference.remember(view).catch((error: unknown) => {
+          logger.warn(
+            `could not remember the ${view} view for the next start: ${describeError(error)}`,
+          );
+        });
+      },
     });
     process.stdout.on('resize', () => dashboard.resize());
+  }
+
+  if (config.desktopShortcut && process.platform === 'win32' && isPackaged()) {
+    void new DesktopShortcutKeeper(
+      new WindowsDesktopShortcuts(),
+      shortcutMarkerFor(storage),
+      logger.child('shortcut'),
+    ).keep(process.execPath, version());
   }
 
   supervisor.start({
@@ -575,7 +674,11 @@ async function bootstrap(): Promise<void> {
       name: 'gsx',
       run: (signal) =>
         new GsxClient(
-          { host: config.gsx.host, port: config.gsx.port },
+          {
+            host: config.gsx.host,
+            port: config.gsx.port,
+            logger: logger.child('gsx'),
+          },
           {
             onStatus: (gsxStatus) => groundFeed.setStatus(gsxStatus),
             onServices: (services) => {
@@ -688,6 +791,18 @@ function tokenStoreFor(storage: Storage): TokenStore {
   return secrets === null
     ? new FileTokenStore(join(storage.directory, SESSION_FILE))
     : new SecretTokenStore(secrets);
+}
+
+function viewPreferenceFor(storage: Storage): ViewPreference {
+  return storage.writable
+    ? new FileViewPreference(join(storage.directory, SIMPLE_VIEW_MARKER_FILE))
+    : new InMemoryViewPreference();
+}
+
+function shortcutMarkerFor(storage: Storage): ShortcutMarker {
+  return storage.writable
+    ? new FileShortcutMarker(join(storage.directory, SHORTCUT_MARKER_FILE))
+    : new InMemoryShortcutMarker();
 }
 
 async function fetchRelease(): Promise<void> {
@@ -830,7 +945,9 @@ if (process.argv.includes('--version')) {
   void useUtf8Console(process.platform).then(() => gsxCapture());
 } else if (process.argv.includes('--print-frame')) {
   void useUtf8Console(process.platform).then(() => {
-    process.stdout.write(`${previewFrame(version())}\n`);
+    process.stdout.write(
+      `${previewFrame(version(), process.argv.includes('--simple') ? 'simple' : 'rich')}\n`,
+    );
   });
 } else {
   void bootstrap().catch((error: unknown) => {

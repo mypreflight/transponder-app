@@ -1,10 +1,14 @@
+import type { DashboardView } from '../../application/ports/dashboard-view';
 import { CONNECTION_STATES, StatusRegistry } from '../../application/status';
 import { marker, renderFrame } from './frame';
 import { dim, toVisibleWidth } from './style';
 
 export const PREVIEW_COLUMNS = 80;
 
-export function previewFrame(version: string): string {
+export function previewFrame(
+  version: string,
+  view: DashboardView = 'rich',
+): string {
   const status = new StatusRegistry();
 
   status.set('api', 'connected');
@@ -88,6 +92,8 @@ export function previewFrame(version: string): string {
       status: status.snapshot(),
       version,
       columns: PREVIEW_COLUMNS,
+      rows: null,
+      view,
       logs: ['preview frame: connected to nothing'],
       showLogs: true,
       prompt: null,

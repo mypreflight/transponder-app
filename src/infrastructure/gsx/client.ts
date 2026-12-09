@@ -1,6 +1,12 @@
+import type { Logger } from '../../application/ports/logger';
 import type { GroundService } from '../../domain/ground-services';
-import { GsxConnection, type SocketOpener, gsxUrl } from './connection';
-import { decode } from './frames';
+import {
+  GsxConnection,
+  type GsxFrame,
+  type SocketOpener,
+  gsxUrl,
+} from './connection';
+import { type DecodedFrame, decode } from './frames';
 import { subscribeRequest, SUBSCRIBE_ID } from './probe';
 import { readServices } from './services.reader';
 import { GsxState } from './state';
@@ -14,6 +20,10 @@ export const SUBSCRIBE_TIMEOUT_MS = 5_000;
 export const FAST_RETRY_MS = 1_000;
 
 export const STEADY_RETRY_MS = 20_000;
+
+export const CLOSE_TIMEOUT_MS = 1_000;
+
+export const MAX_LOGGED_FRAME = 20_000;
 
 export type GsxStatus = 'searching' | 'connected' | 'unsupported';
 
@@ -35,6 +45,7 @@ export type GsxClientOptions = {
   sleep?: (ms: number) => Promise<void>;
   helloTimeoutMs?: number;
   subscribeTimeoutMs?: number;
+  logger?: Logger;
 };
 
 type Session = {
@@ -45,12 +56,14 @@ type Session = {
 export class GsxClient {
   private readonly state = new GsxState();
   private readonly sleep: (ms: number) => Promise<void>;
+  private readonly logger: Logger | null;
 
   constructor(
     private readonly options: GsxClientOptions,
     private readonly handlers: GsxClientHandlers,
   ) {
     this.sleep = options.sleep ?? defaultSleep;
+    this.logger = options.logger ?? null;
   }
 
   async run(signal: AbortSignal): Promise<void> {
@@ -68,25 +81,31 @@ export class GsxClient {
   }
 
   private async attempt(signal: AbortSignal): Promise<number> {
-    const connection = new GsxConnection(
-      gsxUrl(this.options.host, this.options.port),
-      this.options.open,
-    );
+    const url = gsxUrl(this.options.host, this.options.port);
+    const connection = new GsxConnection(url, this.options.open);
 
     let session: Session;
 
+    this.logger?.debug(`connecting to GSX at ${url}`);
+
     try {
       session = await this.open(connection, signal);
-    } catch {
+    } catch (error) {
+      this.logger?.debug(
+        `${(error instanceof Error ? error.message : String(error)).replace(/\.$/, '')} — retrying in ${seconds(STEADY_RETRY_MS)}`,
+      );
       this.forget();
 
       return STEADY_RETRY_MS;
     }
 
     await session.closed;
-    this.forget();
+    this.forget(session.supported ? 'searching' : 'unsupported');
 
-    return session.supported ? FAST_RETRY_MS : STEADY_RETRY_MS;
+    const delayMs = session.supported ? FAST_RETRY_MS : STEADY_RETRY_MS;
+    this.logger?.debug(`connecting to GSX again in ${seconds(delayMs)}`);
+
+    return delayMs;
   }
 
   private async open(
@@ -110,6 +129,8 @@ export class GsxClient {
     await connection.connect({
       onFrame: (frame) => {
         const decoded = decode(frame);
+
+        this.logFrame(frame, decoded);
 
         if (decoded.kind === 'hello') {
           settleHello?.(decoded.capabilities);
@@ -135,8 +156,17 @@ export class GsxClient {
           this.publish();
         }
       },
-      onClosed: () => settleClosed?.(),
+      onClosed: (reason) => {
+        this.logger?.debug(
+          reason === ''
+            ? 'GSX closed the connection'
+            : `GSX closed the connection: ${reason}`,
+        );
+        settleClosed?.();
+      },
     });
+
+    this.logger?.debug('GSX opened the connection, waiting for its hello');
 
     const abort = (): void => connection.disconnect();
     signal.addEventListener('abort', abort, { once: true });
@@ -148,21 +178,74 @@ export class GsxClient {
     );
 
     if (capabilities === null || !capabilities.includes(REQUIRED_CAPABILITY)) {
+      this.logger?.debug(
+        capabilities === null
+          ? `GSX sent no hello within ${seconds(this.options.helloTimeoutMs ?? HELLO_TIMEOUT_MS)}, closing the connection`
+          : `GSX does not offer "${REQUIRED_CAPABILITY}" yet, closing the connection`,
+      );
       this.handlers.onStatus('unsupported');
+      connection.disconnect();
 
-      return { supported: false, closed };
+      return {
+        supported: false,
+        closed: within(closed, CLOSE_TIMEOUT_MS).then(() => undefined),
+      };
     }
 
+    this.logger?.debug('subscribing to the GSX feed');
     connection.send(subscribeRequest());
 
-    await within(
-      subscribed,
+    const answered = await within(
+      subscribed.then(() => true),
       this.options.subscribeTimeoutMs ?? SUBSCRIBE_TIMEOUT_MS,
     );
+
+    if (answered === null) {
+      this.logger?.debug(
+        `GSX did not confirm the subscription within ${seconds(this.options.subscribeTimeoutMs ?? SUBSCRIBE_TIMEOUT_MS)}, reading the feed anyway`,
+      );
+    }
 
     this.handlers.onStatus('connected');
 
     return { supported: true, closed };
+  }
+
+  private logFrame(frame: GsxFrame, decoded: DecodedFrame): void {
+    if (this.logger === null) {
+      return;
+    }
+
+    switch (decoded.kind) {
+      case 'hello':
+        this.logger.debug(
+          `GSX hello: offers ${decoded.capabilities.join(', ') || 'nothing'}, GSX ${decoded.gsxRunning ? 'running' : 'not running'}`,
+        );
+
+        return;
+      case 'result':
+        this.logger.debug(
+          `GSX answered ${decoded.id ?? 'a request'}: ${decoded.ok ? 'ok' : 'refused'} ${clipped(frame.raw)}`,
+        );
+
+        return;
+      case 'snapshot':
+        this.logger.debug(`GSX snapshot: ${clipped(frame.raw)}`);
+
+        return;
+      case 'patch':
+        this.logger.debug(`GSX patch ${decoded.key}: ${clipped(frame.raw)}`);
+
+        return;
+      case 'event':
+        this.logger.debug(`GSX event ${decoded.topic ?? '?'}`);
+
+        return;
+      default:
+        this.logger.debug(
+          `GSX sent an unreadable frame: ${clipped(frame.raw)}`,
+        );
+    }
   }
 
   private publish(): void {
@@ -173,9 +256,9 @@ export class GsxClient {
     });
   }
 
-  private forget(): void {
+  private forget(status: GsxStatus = 'searching'): void {
     this.state.clear();
-    this.handlers.onStatus('searching');
+    this.handlers.onStatus(status);
     this.handlers.onServices([]);
     this.handlers.onStand({ airport: null, parking: null });
   }
@@ -191,6 +274,16 @@ function icaoOf(value: unknown): string | null {
 
 function textOf(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null;
+}
+
+function clipped(raw: string): string {
+  return raw.length > MAX_LOGGED_FRAME
+    ? `${raw.slice(0, MAX_LOGGED_FRAME)}… (${raw.length} characters)`
+    : raw;
+}
+
+function seconds(ms: number): string {
+  return `${Math.round(ms / 100) / 10}s`;
 }
 
 function within<T>(promise: Promise<T>, timeoutMs: number): Promise<T | null> {

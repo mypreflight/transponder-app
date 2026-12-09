@@ -1,6 +1,7 @@
 import type { FlightStatus } from '../domain/flight-status';
-import type { GroundService } from '../domain/ground-services';
+import type { GroundService, ServiceId } from '../domain/ground-services';
 import {
+  describeGsxSettings,
   GSX_AUTOMATION_OFF,
   type GsxSettings,
   type GsxStep,
@@ -33,6 +34,7 @@ export class GsxAutomation {
   private flight: AutomatedFlight | null = null;
   private settings: GsxSettings = GSX_AUTOMATION_OFF;
   private busy = false;
+  private seen: string | null = null;
   private readonly taken = new Set<string>();
   private readonly retryAt = new Map<string, number>();
 
@@ -57,11 +59,10 @@ export class GsxAutomation {
     }
 
     const flightId = this.flight.id;
-    const step = stepToTake(
-      this.readServices(),
-      this.flight.status,
-      this.settings,
-    );
+    const services = this.readServices();
+    const step = stepToTake(services, this.flight.status, this.settings);
+
+    this.note(services, step);
 
     if (step === null) {
       return;
@@ -87,6 +88,21 @@ export class GsxAutomation {
     }
   }
 
+  private note(services: GroundService[], step: GsxStep | null): void {
+    const seen =
+      `flight ${this.flight?.status ?? 'in an unknown state'}, ` +
+      `boarding ${stateOf(services, 'boarding')}, ` +
+      `deboarding ${stateOf(services, 'deboarding')}, ` +
+      `${describeGsxSettings(this.settings)}: ${step ?? 'no step to take'}`;
+
+    if (seen === this.seen) {
+      return;
+    }
+
+    this.seen = seen;
+    this.logger.debug(seen);
+  }
+
   private take(step: GsxStep, flightId: string): Promise<void> {
     switch (step) {
       case 'start-boarding':
@@ -97,4 +113,8 @@ export class GsxAutomation {
         return this.lifecycle.finishOffboarding(flightId);
     }
   }
+}
+
+function stateOf(services: GroundService[], id: ServiceId): string {
+  return services.find((service) => service.id === id)?.state ?? 'not seen';
 }

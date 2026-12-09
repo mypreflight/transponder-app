@@ -50,6 +50,8 @@ jobs:
           bun-version: 'latest'
       - name: 'Install dependencies'
         run: 'npm ci'
+      - name: 'Run the tests that need Windows itself'
+        run: 'npm test -- secret-store desktop-shortcut shortcut-marker'
       - name: 'Compile the Windows executable'
         run: 'npm run build:exe'
       - name: 'Smoke test the executable'

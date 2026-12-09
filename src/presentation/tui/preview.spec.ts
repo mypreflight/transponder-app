@@ -5,7 +5,7 @@ describe('previewFrame', () => {
   it('draws the box characters CI checks for', () => {
     const frame = previewFrame('0.3.0');
 
-    for (const character of ['╭', '╮', '╰', '╯', '│', '─', '═']) {
+    for (const character of ['╭', '╮', '╰', '╯', '│', '─', '█', '→']) {
       expect(frame).toContain(character);
     }
   });
@@ -27,10 +27,21 @@ describe('previewFrame', () => {
   });
 
   it('holds its width, so a mangled line is visible as a ragged edge', () => {
-    for (const line of previewFrame('0.3.0').split('\n')) {
-      if (line !== '') {
-        expect(visibleWidth(line)).toBe(PREVIEW_COLUMNS);
-      }
+    const lines = previewFrame('0.3.0').split('\n');
+
+    for (const line of lines.filter((each) => /[╭│╰]/.test(each))) {
+      expect(visibleWidth(line)).toBe(PREVIEW_COLUMNS);
     }
+
+    for (const line of lines) {
+      expect(visibleWidth(line)).toBeLessThanOrEqual(PREVIEW_COLUMNS);
+    }
+  });
+
+  it('draws the simple view when asked to', () => {
+    const frame = previewFrame('0.3.0', 'simple');
+
+    expect(frame).toContain('CALLSIGN');
+    expect(frame).not.toContain('XPNDR');
   });
 });

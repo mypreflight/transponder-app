@@ -33,6 +33,7 @@ function setup(): {
   calls: string[];
   logs: string[];
   warnings: string[];
+  reasons: string[];
   gsx: { running: GroundService[] };
   clock: { now: number };
   lifecycle: FlightLifecycle & { fail: Error | null };
@@ -40,6 +41,7 @@ function setup(): {
   const calls: string[] = [];
   const logs: string[] = [];
   const warnings: string[] = [];
+  const reasons: string[] = [];
   const gsx = { running: [] as GroundService[] };
   const clock = { now: 1_000 };
   const lifecycle = {
@@ -61,7 +63,7 @@ function setup(): {
     },
   };
   const logger = {
-    debug: () => undefined,
+    debug: (line: string) => reasons.push(line),
     info: (line: string) => logs.push(line),
     warn: (line: string) => warnings.push(line),
     error: () => undefined,
@@ -78,6 +80,7 @@ function setup(): {
     calls,
     logs,
     warnings,
+    reasons,
     gsx,
     clock,
     lifecycle,
@@ -255,5 +258,45 @@ describe('GsxAutomation', () => {
     await automation.evaluate();
 
     expect(calls).toEqual([`boarding ${FLIGHT_ID}`, 'boarding another-flight']);
+  });
+
+  describe('explaining itself', () => {
+    it('says what it saw and what it made of it', async () => {
+      const { automation, reasons, gsx } = setup();
+      automation.setSettings({ ...ALL_ON, autoBoardingEnabled: false });
+      automation.setFlight({ id: FLIGHT_ID, status: 'checked_in' });
+      gsx.running = [service('boarding', 'requested')];
+
+      await automation.evaluate();
+
+      expect(reasons).toEqual([
+        'flight checked_in, boarding requested, deboarding not seen, integration on, auto-boarding off, auto-deboarding on: no step to take',
+      ]);
+    });
+
+    it('names the step it takes', async () => {
+      const { automation, reasons, gsx } = setup();
+      automation.setSettings(ALL_ON);
+      automation.setFlight({ id: FLIGHT_ID, status: 'checked_in' });
+      gsx.running = [service('boarding', 'requested')];
+
+      await automation.evaluate();
+
+      expect(reasons.at(-1)).toMatch(/: start-boarding$/);
+    });
+
+    it('stays quiet until something changes', async () => {
+      const { automation, reasons, gsx } = setup();
+      automation.setSettings(ALL_ON);
+      automation.setFlight({ id: FLIGHT_ID, status: 'boarding_started' });
+      gsx.running = [service('boarding', 'performing')];
+
+      await automation.evaluate();
+      await automation.evaluate();
+      gsx.running = [service('boarding', 'completed')];
+      await automation.evaluate();
+
+      expect(reasons).toHaveLength(2);
+    });
   });
 });

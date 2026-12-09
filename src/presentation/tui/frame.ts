@@ -1,8 +1,10 @@
+import type { DashboardView } from '../../application/ports/dashboard-view';
 import type {
   ConnectionName,
   ConnectionState,
   CurrentService,
   ServiceAirport,
+  ServiceName,
   StatusSnapshot,
 } from '../../application/status';
 import type { GroundService, ServiceState } from '../../domain/ground-services';
@@ -13,6 +15,7 @@ import {
   brightCyan,
   cyan,
   dim,
+  ellipsize,
   green,
   grey,
   red,
@@ -23,8 +26,8 @@ import {
 } from './style';
 
 export const MIN_COLUMNS = 24;
-export const SIDE_BY_SIDE_COLUMNS = 56;
 export const LOG_ROWS = 8;
+export const BAR_COLUMNS = 56;
 
 const TITLE_SUFFIX = 'MyPreflight';
 
@@ -47,6 +50,27 @@ const MARKER_COLOURS: Record<ConnectionState, Style> = {
   standby: dim,
 };
 
+const STATE_WORDS: Record<ConnectionState, string> = {
+  connected: '',
+  disconnected: 'offline',
+  unauthorised: 'unauthorised',
+  'waiting-for-flight': 'waiting',
+  standby: 'standby',
+};
+
+type Link = {
+  name: ConnectionName;
+  label: string;
+  service: ServiceName | null;
+};
+
+const LINKS: Link[] = [
+  { name: 'simulator', label: 'sim', service: null },
+  { name: 'api', label: 'tracker', service: 'api' },
+  { name: 'adsb', label: 'adsb', service: 'adsb' },
+  { name: 'discord', label: 'discord', service: null },
+];
+
 export function marker(state: ConnectionState): string {
   return MARKER_COLOURS[state](MARKERS[state]);
 }
@@ -61,6 +85,8 @@ export type FrameInput = {
   status: StatusSnapshot;
   version: string;
   columns: number;
+  rows: number | null;
+  view: DashboardView;
   logs: string[];
   showLogs: boolean;
   prompt: FramePrompt | null;
@@ -68,33 +94,8 @@ export type FrameInput = {
 
 export function renderFrame(input: FrameInput): string[] {
   const width = Math.max(input.columns, MIN_COLUMNS);
-  const status = input.status;
 
-  const lines = [
-    '',
-    wordmark(width, input.version),
-    indent(dim('═'.repeat(width - 4)), width),
-    '',
-    ...pair(crew(status), currentService(status), width),
-    ...pair(transponder(status), comms(status), width),
-    ...serviceStatus(status, input.version)(width),
-    ...ground(status, width),
-    '',
-    ...notices(status, input.version, width),
-  ];
-
-  if (input.showLogs) {
-    lines.push(...logPane(input.logs, width), '');
-  }
-
-  lines.push(
-    indent(
-      input.prompt === null ? hint(input) : promptLine(input.prompt),
-      width,
-    ),
-  );
-
-  return lines;
+  return input.view === 'simple' ? simple(input, width) : rich(input, width);
 }
 
 export function renderTitle(status: StatusSnapshot): string {
@@ -117,111 +118,236 @@ export function renderTitle(status: StatusSnapshot): string {
   return `${status.callsign} · ${status.publishedCount} sent · ${TITLE_SUFFIX}`;
 }
 
-function promptLine(prompt: FramePrompt): string {
-  return `${prompt.label} › ${bold(prompt.value)}${cyan('█')}  ${dim(prompt.hint)}`;
+function rich(input: FrameInput, width: number): string[] {
+  const bottom = footer(input, width);
+
+  if (!input.showLogs) {
+    return assemble(richTop(input, width, true), [], bottom, input.rows);
+  }
+
+  const top = richTop(input, width, false);
+  const room =
+    input.rows === null
+      ? LOG_ROWS
+      : input.rows - bottom.length - top.length - 2;
+
+  if (room < 1) {
+    return assemble(richTop(input, width, true), [], bottom, input.rows);
+  }
+
+  return assemble(top, logPane(input, width, room), bottom, input.rows);
 }
 
-function wordmark(width: number, version: string): string {
-  const name = `${bold('MYPREFLIGHT')} ${dim('·')} ${grey('transponder')}`;
-  const tag = dim(`v${version}`);
-  const gap = width - 4 - visibleWidth(name) - visibleWidth(tag);
+function richTop(input: FrameInput, width: number, debug: boolean): string[] {
+  const { status, version } = input;
 
-  return gap < 1
-    ? indent(toVisibleWidth(name, width - 4), width)
-    : indent(`${name}${' '.repeat(gap)}${tag}`, width);
+  return [
+    '',
+    header(input, width, true),
+    ...links(status, width),
+    '',
+    ...box('XPNDR', (room) => transponder(status, room))(width),
+    ...box('FLIGHT', (room) => flight(status, room))(width),
+    ...ground(status, width),
+    '',
+    ...notices(status, version, width, debug),
+  ];
 }
 
-function pair(
-  left: (width: number) => string[],
-  right: (width: number) => string[],
-  width: number,
+function simple(input: FrameInput, width: number): string[] {
+  const { status, version } = input;
+  const top = [
+    '',
+    header(input, width, false),
+    '',
+    ...readings(status).map((cell) =>
+      indent(`${dim(cell.label.toUpperCase().padEnd(12))}${cell.value}`, width),
+    ),
+    '',
+    ...notices(status, version, width, true),
+    ...(input.showLogs ? latestLog(input.logs, width) : []),
+  ];
+
+  return assemble(top, [], footer(input, width), input.rows);
+}
+
+function assemble(
+  top: string[],
+  pane: string[],
+  bottom: string[],
+  rows: number | null,
 ): string[] {
-  if (width < SIDE_BY_SIDE_COLUMNS) {
-    return [...left(width), ...right(width)];
+  const body = pane.length === 0 ? top : [...top, ...pane, ''];
+
+  if (rows === null) {
+    return [...body, ...bottom];
   }
 
-  const half = Math.floor(width / 2);
+  const space = rows - bottom.length;
 
-  return join(left(half), right(width - half));
-}
-
-function crew(status: StatusSnapshot): (width: number) => string[] {
-  const { crew: member } = status;
-
-  if (member === null) {
-    return box('1 CREW', [
-      dim('not signed in'),
-      dim(
-        status.signIn === null
-          ? 'press s to sign in'
-          : 'waiting for the browser',
-      ),
-    ]);
+  if (space <= 0) {
+    return bottom.slice(-Math.max(rows, 1));
   }
 
-  return box('1 CREW', [bold(member.name), member.email]);
+  const fitted =
+    body.length > space
+      ? body.slice(0, space)
+      : [...body, ...Array.from({ length: space - body.length }, () => '')];
+
+  return [...fitted, ...bottom];
 }
 
-function currentService(status: StatusSnapshot): (width: number) => string[] {
-  const { service } = status;
+function header(input: FrameInput, width: number, withCrew: boolean): string {
+  const { status, version } = input;
+  const name = `${bold('MYPREFLIGHT')} ${dim('·')} ${grey('transponder')}`;
+  const release = releaseTag(status, version);
+  const who = status.crew === null ? dim('not signed in') : status.crew.name;
+  const tags = withCrew
+    ? [`${who} ${dim('·')} ${release}`, release]
+    : [release];
 
-  if (service === null) {
-    return box('2 CRNT SERVICE', [dim('no current flight'), '']);
+  return indent(spread(name, tags, width - 4), width);
+}
+
+function releaseTag(status: StatusSnapshot, version: string): string {
+  const tag = dim(`v${version}`);
+  const { update, latestRelease } = status;
+  const after = (text: string): string => `${tag} ${dim('·')} ${text}`;
+
+  if (update.phase === 'downloading') {
+    return after(
+      amber(`downloading ${share(update.receivedBytes, update.totalBytes)}`),
+    );
   }
 
-  return box('2 CRNT SERVICE', (inner) => {
-    const full = `${bold(service.callsign)} ${dim('*')} ${route(service, true)}`;
-    const head =
-      visibleWidth(full) <= inner
-        ? full
-        : `${bold(service.callsign)} ${dim('*')} ${route(service, false)}`;
+  if (update.phase === 'saved') {
+    return after(green('update saved'));
+  }
 
-    return [
-      head,
-      `airframe: ${field(service.airframe)} ${dim('*')} tail: ${field(service.registration)}`,
-    ];
-  });
+  return isUpdateAvailable(version, latestRelease)
+    ? after(amber(`v${latestRelease} is out`))
+    : tag;
 }
 
-function route(service: CurrentService, withNames: boolean): string {
-  return (
-    `${airport(service.departure, withNames)} ${dim('->')} ` +
-    `${airport(service.arrival, withNames)}`
+function spread(left: string, rights: string[], room: number): string {
+  const right = rights.find(
+    (candidate) => visibleWidth(left) + 1 + visibleWidth(candidate) <= room,
+  );
+
+  if (right === undefined) {
+    return left;
+  }
+
+  const gap = room - visibleWidth(left) - visibleWidth(right);
+
+  return `${left}${' '.repeat(gap)}${right}`;
+}
+
+function links(status: StatusSnapshot, width: number): string[] {
+  const items = LINKS.map((each) => link(status, each));
+  const presence = `presence ${publishing(status) ? green('on') : dim('off')}`;
+  const room = width - 4;
+  const line = items.join('   ');
+
+  if (visibleWidth(line) + 3 + visibleWidth(presence) <= room) {
+    return [indent(spread(line, [presence], room), width)];
+  }
+
+  return flow([...items, presence], room, '   ').map((each) =>
+    indent(each, width),
   );
 }
 
-function airport(place: ServiceAirport | null, withName: boolean): string {
-  if (place === null) {
-    return dim('[—]');
-  }
+function link(status: StatusSnapshot, each: Link): string {
+  const state = status.connections[each.name];
+  const word = STATE_WORDS[state];
+  const version =
+    each.service === null ? null : status.serviceVersions[each.service];
 
-  const code = field(place.iata ?? place.icao);
-
-  return withName && place.name !== null ? `${code} ${place.name}` : code;
+  return [
+    marker(state),
+    each.label,
+    word === '' ? null : MARKER_COLOURS[state](word),
+    version === null ? null : dim(version),
+  ]
+    .filter((part): part is string => part !== null)
+    .join(' ');
 }
 
-function transponder(status: StatusSnapshot): (width: number) => string[] {
-  return box('3 XPNDR', [
-    row(
-      'sim',
-      `${marker(status.connections.simulator)} ${status.connections.simulator}`,
-    ),
-    row('callsign', field(status.callsign)),
-    row('tail', field(status.aircraftIdentifier)),
-    row('squawk', field(status.squawk)),
-    row('mode', mode(status)),
-    row(
-      'spd',
-      status.groundSpeedKt === null
-        ? dim('—')
-        : `${Math.round(status.groundSpeedKt)}kt`,
-    ),
-    row('call', lastCall(status.lastAcceptedReportAt)),
-  ]);
+function publishing(status: StatusSnapshot): boolean {
+  return status.presenceState !== null || status.presenceDetails !== null;
+}
+
+type Cell = {
+  label: string;
+  value: string;
+};
+
+const READOUT_GAP = 4;
+const ROW_LABEL_WIDTH = 13;
+
+function readings(status: StatusSnapshot): Cell[] {
+  return [
+    { label: 'callsign', value: reading(status.callsign) },
+    { label: 'squawk', value: reading(status.squawk) },
+    { label: 'mode', value: mode(status) },
+    { label: 'tail', value: reading(status.aircraftIdentifier) },
+  ];
+}
+
+function transponder(status: StatusSnapshot, room: number): string[] {
+  const cells = [
+    ...readings(status),
+    {
+      label: 'GS',
+      value:
+        status.groundSpeedKt === null
+          ? dim('—')
+          : bold(`${Math.round(status.groundSpeedKt)} kt`),
+    },
+    { label: 'last report', value: lastCall(status.lastAcceptedReportAt) },
+  ];
+
+  return (
+    readout(cells, room) ??
+    cells.map(
+      (cell) => `${dim(cell.label.padEnd(ROW_LABEL_WIDTH))}${cell.value}`,
+    )
+  );
+}
+
+function readout(cells: Cell[], room: number): string[] | null {
+  const widths = cells.map((cell) =>
+    Math.max(visibleWidth(cell.value), cell.label.length),
+  );
+  const total =
+    widths.reduce((sum, each) => sum + each, 0) +
+    READOUT_GAP * (cells.length - 1);
+
+  if (total > room) {
+    return null;
+  }
+
+  const line = (pick: (cell: Cell) => string): string =>
+    cells
+      .map((cell, index) =>
+        index === cells.length - 1
+          ? pick(cell)
+          : pad(pick(cell), (widths[index] ?? 0) + READOUT_GAP),
+      )
+      .join('');
+
+  return [line((cell) => cell.value), line((cell) => dim(cell.label))];
 }
 
 function mode(status: StatusSnapshot): string {
-  return status.transmitting ? `[${green('MODE C')}]` : `[${dim('STBY')}]`;
+  return status.transmitting
+    ? reverse(green(' MODE C '))
+    : reverse(grey(' STBY '));
+}
+
+function reading(value: string | null): string {
+  return value === null ? dim('—') : bold(value);
 }
 
 function lastCall(at: Date | null): string {
@@ -229,80 +355,73 @@ function lastCall(at: Date | null): string {
     return dim('—');
   }
 
-  const pad = (value: number): string => String(value).padStart(2, '0');
+  const two = (value: number): string => String(value).padStart(2, '0');
 
-  return `${pad(at.getUTCHours())}:${pad(at.getUTCMinutes())}:${pad(at.getUTCSeconds())}z`;
+  return bold(
+    `${two(at.getUTCHours())}:${two(at.getUTCMinutes())}:${two(at.getUTCSeconds())}z`,
+  );
 }
 
-function comms(status: StatusSnapshot): (width: number) => string[] {
-  const { connections, presenceState, presenceDetails } = status;
-  const publishing = presenceState !== null || presenceDetails !== null;
+function flight(status: StatusSnapshot, room: number): string[] {
+  const { service } = status;
+  const discord = presence(status);
+  const rows =
+    service === null
+      ? [dim('no current flight')]
+      : [
+          fitting(
+            [true, false].map(
+              (withNames) =>
+                `${bold(service.callsign)}   ${route(service, withNames)}`,
+            ),
+            room,
+          ),
+          `${dim('airframe')} ${reading(service.airframe)}   ${dim('tail')} ${reading(service.registration)}`,
+        ];
 
-  return box('4 COMMS', [
-    row('discord', `${marker(connections.discord)} ${connections.discord}`),
-    row('presence', publishing ? `[${green('ON')}]` : `[${dim('OFF')}]`),
-    presenceDetails === null ? '' : dim(presenceDetails),
-    presenceState === null ? '' : dim(presenceState),
-    '',
-    '',
-    '',
-  ]);
+  return discord === null ? rows : [...rows, discord];
 }
 
-function serviceStatus(
-  status: StatusSnapshot,
-  version: string,
-): (width: number) => string[] {
-  return box('5 STATUS', [
-    [
-      `adsb: ${health(status.connections.adsb, status.serviceVersions.adsb)}`,
-      `tracker: ${health(status.connections.api, status.serviceVersions.api)}`,
-      `xpndr: ${transponderHealth(status, version)}`,
-    ].join(dim(' · ')),
-  ]);
+function fitting(candidates: string[], room: number): string {
+  return (
+    candidates.find((candidate) => visibleWidth(candidate) <= room) ??
+    candidates.at(-1) ??
+    ''
+  );
 }
 
-function transponderHealth(status: StatusSnapshot, version: string): string {
-  const { update } = status;
+function route(service: CurrentService, withNames: boolean): string {
+  return (
+    `${airport(service.departure, withNames)} ${dim('→')} ` +
+    `${airport(service.arrival, withNames)}`
+  );
+}
 
-  if (update.phase === 'downloading') {
-    return `[${amber(`DOWNLOADING ${share(update.receivedBytes, update.totalBytes)}`)}]`;
+function airport(place: ServiceAirport | null, withName: boolean): string {
+  const code = place?.iata ?? place?.icao ?? null;
+
+  if (place === null || code === null) {
+    return dim('—');
   }
 
-  if (update.phase === 'saved') {
-    return `[${green('UPDATE SAVED')}]`;
-  }
-
-  return isUpdateAvailable(version, status.latestRelease)
-    ? `[${amber(`UPDATE v${status.latestRelease}`)}]`
-    : `[${green('OK')}, v${version}]`;
+  return withName && place.name !== null
+    ? `${bold(code)} ${place.name}`
+    : bold(code);
 }
 
-function share(receivedBytes: number, totalBytes: number | null): string {
-  return totalBytes === null || totalBytes === 0
-    ? megabytes(receivedBytes)
-    : `${Math.floor((receivedBytes / totalBytes) * 100)}%`;
+function presence(status: StatusSnapshot): string | null {
+  const parts = [status.presenceDetails, status.presenceState].filter(
+    (part): part is string => part !== null,
+  );
+
+  return parts.length === 0
+    ? null
+    : `${dim('discord')}  ${parts.join(dim(' · '))}`;
 }
 
-function megabytes(bytes: number): string {
-  return `${(bytes / 1_048_576).toFixed(1)}MB`;
-}
-
-function health(state: ConnectionState, version: string | null): string {
-  const suffix = version === null ? '' : `, v${version}`;
-
-  if (state === 'unauthorised') {
-    return `[${amber('UNAUTHORISED')}${suffix}]`;
-  }
-
-  if (state === 'disconnected') {
-    return `[${red('OFFLINE')}${suffix}]`;
-  }
-
-  return `[${green('OK')}${suffix}]`;
-}
-
-const SERVICE_LABEL_WIDTH = 11;
+const SERVICE_LABEL_WIDTH = 12;
+const STATE_WIDTH = 9;
+const BAR_WIDTH = 8;
 
 const SERVICE_STATES: Record<ServiceState, string> = {
   requestable: 'READY',
@@ -325,40 +444,75 @@ function ground(status: StatusSnapshot, width: number): string[] {
     return [];
   }
 
-  return box('6 GROUND', (inner) => [
-    ...standRow(status),
-    ...status.groundServices.map((service) => serviceRow(service, inner)),
-  ])(width);
+  return box(
+    'GROUND',
+    (room) => {
+      const bars = room >= BAR_COLUMNS;
+
+      return status.groundServices.map((service) => serviceRow(service, bars));
+    },
+    standName(status),
+  )(width);
 }
 
-function standRow(status: StatusSnapshot): string[] {
+function standName(status: StatusSnapshot): string | null {
   const { airport: icao, parking } = status.stand;
   const stand = parking === null ? null : (parking.split('|').at(-1) ?? null);
   const parts = [icao, stand].filter((part): part is string => part !== null);
 
-  return parts.length === 0 ? [] : [dim(parts.join(' · '))];
+  return parts.length === 0 ? null : parts.join(' · ');
 }
 
-function serviceRow(service: GroundService, inner: number): string {
+function serviceRow(service: GroundService, bars: boolean): string {
   const name = service.id.padEnd(SERVICE_LABEL_WIDTH);
-  const state = serviceState(service.state);
+  const state = pad(serviceState(service.state), STATE_WIDTH);
+  const bar = bars ? pad(progressBar(service), BAR_WIDTH + 2) : '';
   const detail = serviceDetail(service);
-  const head = `${name}${state}`;
 
   return detail === ''
-    ? head
-    : `${head}  ${toVisibleWidth(dim(detail), Math.max(inner - visibleWidth(head) - 3, 0))}`;
+    ? `${name}${serviceState(service.state)}`
+    : `${name}${state}${bar}${dim(detail)}`;
 }
 
 function serviceState(state: ServiceState | null): string {
-  if (state === null) {
-    return `[${dim('—')}]`.padEnd(SERVICE_LABEL_WIDTH + 9);
+  return state === null
+    ? dim('—')
+    : SERVICE_COLOURS[state](SERVICE_STATES[state]);
+}
+
+function progressBar(service: GroundService): string {
+  const done = progress(service);
+
+  if (done === null) {
+    return '';
   }
 
-  const colour = SERVICE_COLOURS[state];
-  const label = SERVICE_STATES[state];
+  const filled = Math.round(done * BAR_WIDTH);
+  const colour = service.state === null ? dim : SERVICE_COLOURS[service.state];
 
-  return `[${colour(label)}]${' '.repeat(Math.max(9 - label.length, 0))}`;
+  return `${colour('█'.repeat(filled))}${dim('░'.repeat(BAR_WIDTH - filled))}`;
+}
+
+function progress(service: GroundService): number | null {
+  const shares: number[] = [];
+
+  if (service.passengers !== null && service.passengers.total > 0) {
+    shares.push(service.passengers.done / service.passengers.total);
+  }
+
+  if (service.bagsPercent !== null) {
+    shares.push(service.bagsPercent / 100);
+  }
+
+  for (const hold of service.cargo) {
+    if (hold.total > 0) {
+      shares.push(hold.done / hold.total);
+    }
+  }
+
+  return shares.length === 0
+    ? null
+    : Math.min(Math.max(Math.min(...shares), 0), 1);
 }
 
 function serviceDetail(service: GroundService): string {
@@ -387,58 +541,138 @@ function serviceDetail(service: GroundService): string {
   return parts.join(' · ');
 }
 
-const LABEL_WIDTH = 10;
-
-function row(label: string, value: string): string {
-  return `${`${label}:`.padEnd(LABEL_WIDTH)}${value}`;
-}
-
-function field(value: string | null): string {
-  return value === null ? dim('[—]') : `[${bold(value)}]`;
-}
-
 function box(
   title: string,
-  rows: string[] | ((inner: number) => string[]),
+  rows: (room: number) => string[],
+  meta: string | null = null,
 ): (width: number) => string[] {
   return (width) => {
     const inner = width - 2;
-    const content = typeof rows === 'function' ? rows(inner - 1) : rows;
-
-    const [number, ...rest] = title.split(' ');
-    const head = `${dim('─')} ${grey(number ?? '')} ${bold(rest.join(' '))} `;
+    const room = Math.max(inner - 2, 0);
 
     return [
-      `${dim('╭')}${headingRule(head, inner)}${dim('╮')}`,
-      ...content.map(
-        (row) => `${dim('│')}${toVisibleWidth(` ${row}`, inner)}${dim('│')}`,
+      `${dim('╭')}${heading(title, meta, inner)}${dim('╮')}`,
+      ...rows(room).map(
+        (row) =>
+          `${dim('│')}${toVisibleWidth(` ${ellipsize(row, room)}`, inner)}${dim('│')}`,
       ),
       dim(`╰${'─'.repeat(Math.max(inner, 0))}╯`),
     ];
   };
 }
 
-function join(left: string[], right: string[]): string[] {
-  const height = Math.max(left.length, right.length);
-  const lines: string[] = [];
+function heading(title: string, meta: string | null, inner: number): string {
+  const head = `${dim('─')} ${bold(title)} `;
+  const tail = meta === null ? '' : ` ${dim(meta)} ${dim('─')}`;
 
-  for (let row = 0; row < height; row += 1) {
-    lines.push(`${left[row] ?? ''}${right[row] ?? ''}`);
+  if (visibleWidth(head) + visibleWidth(tail) + 1 <= inner) {
+    return `${head}${dim('─'.repeat(inner - visibleWidth(head) - visibleWidth(tail)))}${tail}`;
   }
 
-  return lines;
+  return visibleWidth(head) > inner
+    ? toVisibleWidth(head, inner)
+    : `${head}${dim('─'.repeat(inner - visibleWidth(head)))}`;
 }
 
-function logPane(logs: string[], width: number): string[] {
-  const recent = logs.slice(-LOG_ROWS);
-  const padding = Array.from({ length: LOG_ROWS - recent.length }, () => '');
+function pad(text: string, width: number): string {
+  return `${text}${' '.repeat(Math.max(width - visibleWidth(text), 0))}`;
+}
+
+function flow(items: string[], room: number, separator: string): string[] {
+  const lines: string[] = [];
+  let line = '';
+
+  for (const item of items) {
+    if (line === '') {
+      line = item;
+    } else if (
+      visibleWidth(line) + visibleWidth(separator) + visibleWidth(item) <=
+      room
+    ) {
+      line = `${line}${separator}${item}`;
+    } else {
+      lines.push(line);
+      line = item;
+    }
+  }
+
+  return line === '' ? lines : [...lines, line];
+}
+
+const LOG_LINE =
+  /^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2}:\d{2})\.\d+Z (DEBUG|INFO|WARN|ERROR) +\[([^\]]+)\] (.*)$/;
+
+const LEVEL_TAGS: Record<string, () => string> = {
+  WARN: () => `${amber('warn')} `,
+  ERROR: () => `${red('error')} `,
+};
+
+function logLine(line: string): string {
+  const found = LOG_LINE.exec(line);
+
+  if (found === null) {
+    return line;
+  }
+
+  const [, time = '', level = '', scope = '', message = ''] = found;
+
+  return `${dim(time)} ${grey(scope)} ${LEVEL_TAGS[level]?.() ?? ''}${message}`;
+}
+
+function logPane(input: FrameInput, width: number, rows: number): string[] {
+  const recent = input.logs.slice(-rows);
+  const padding = Array.from({ length: rows - recent.length }, () => '');
 
   return [
-    indent(dim('─'.repeat(width - 4)), width),
-    ...[...recent, ...padding].map((line) =>
-      indent(toVisibleWidth(line, width - 4), width),
-    ),
+    logRule(input.status.debugLog, width),
+    ...recent.map((line) => indent(ellipsize(logLine(line), width - 4), width)),
+    ...padding,
   ];
+}
+
+function logRule(debugLog: string | null, width: number): string {
+  const head = `${dim('─')} ${bold('log')} `;
+  const tails =
+    debugLog === null
+      ? ['']
+      : [debugLog, debugLog.split(/[\\/]/).at(-1) ?? debugLog].map(
+          (file) => ` ${amber('●')} recording to ${file} ${dim('─')}`,
+        );
+  const tail =
+    tails.find(
+      (candidate) => visibleWidth(head) + visibleWidth(candidate) + 1 <= width,
+    ) ?? '';
+  const rule = width - visibleWidth(head) - visibleWidth(tail);
+
+  return rule < 0
+    ? toVisibleWidth(head, width)
+    : `${head}${dim('─'.repeat(rule))}${tail}`;
+}
+
+function latestLog(logs: string[], width: number): string[] {
+  const last = logs.at(-1);
+
+  return last === undefined
+    ? []
+    : [indent(ellipsize(logLine(last), width - 4), width), ''];
+}
+
+function footer(input: FrameInput, width: number): string[] {
+  if (input.prompt !== null) {
+    return [edge(promptLine(input.prompt), width)];
+  }
+
+  return flow(keys(input), width - 4, dim(' · ')).map((line) =>
+    edge(line, width),
+  );
+}
+
+function edge(text: string, width: number): string {
+  return toVisibleWidth(`  ${text}`, width - 1);
+}
+
+function promptLine(prompt: FramePrompt): string {
+  return `${prompt.label} › ${bold(prompt.value)}${cyan('█')}  ${dim(prompt.hint)}`;
 }
 
 function key(letter: string, label: string, enabled = true): string {
@@ -448,7 +682,7 @@ function key(letter: string, label: string, enabled = true): string {
     : dim(`[${letter}] ${label}`);
 }
 
-function hint(input: FrameInput): string {
+function keys(input: FrameInput): string[] {
   const { status } = input;
   const signedIn = status.crew !== null;
 
@@ -462,20 +696,13 @@ function hint(input: FrameInput): string {
     key('t', 'xpndr mode'),
     key('c', 'callsign'),
     key('r', 'refresh'),
-    key('d', input.showLogs ? 'hide debug' : 'debug'),
-  ].join(dim(' · '));
+    key('d', status.debugLog === null ? 'debug' : 'stop debug'),
+    key('v', 'view'),
+  ];
 }
 
 function indent(text: string, width: number): string {
   return toVisibleWidth(`  ${text}`, width);
-}
-
-function headingRule(head: string, inner: number): string {
-  const width = visibleWidth(head);
-
-  return width > inner
-    ? toVisibleWidth(head, inner)
-    : `${head}${dim('─'.repeat(inner - width))}`;
 }
 
 const FAULT_ORDER: ConnectionName[] = ['simulator', 'api', 'adsb', 'discord'];
@@ -486,6 +713,7 @@ function notices(
   status: StatusSnapshot,
   version: string,
   width: number,
+  withDebug: boolean,
 ): string[] {
   const blocks: string[][] = [];
 
@@ -503,6 +731,17 @@ function notices(
   if (status.storageFault !== null) {
     blocks.push(
       annotation(reverse(red('!')), 'storage', status.storageFault, width),
+    );
+  }
+
+  if (withDebug && status.debugLog !== null) {
+    blocks.push(
+      annotation(
+        amber('●'),
+        'debug',
+        `every log line goes to ${status.debugLog} — press [d] to stop`,
+        width,
+      ),
     );
   }
 
@@ -525,6 +764,16 @@ function notices(
   }
 
   return blocks.flatMap((block) => [...block, '']);
+}
+
+function share(receivedBytes: number, totalBytes: number | null): string {
+  return totalBytes === null || totalBytes === 0
+    ? megabytes(receivedBytes)
+    : `${Math.floor((receivedBytes / totalBytes) * 100)}%`;
+}
+
+function megabytes(bytes: number): string {
+  return `${(bytes / 1_048_576).toFixed(1)}MB`;
 }
 
 function updateNotice(
