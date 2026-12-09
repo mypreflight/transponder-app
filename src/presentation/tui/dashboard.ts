@@ -29,6 +29,7 @@ export type DashboardHandlers = {
   onTransmit: () => void;
   onRefresh: () => void;
   onUpdate: () => void;
+  onDebug: () => void;
 };
 
 const IGNORE: DashboardHandlers = {
@@ -40,6 +41,7 @@ const IGNORE: DashboardHandlers = {
   onTransmit: () => undefined,
   onRefresh: () => undefined,
   onUpdate: () => undefined,
+  onDebug: () => undefined,
 };
 
 type Field = {
@@ -111,6 +113,12 @@ export class Dashboard {
     }
 
     this.toggleLogs();
+  }
+
+  hideLogs(): void {
+    if (this.showLogs) {
+      this.toggleLogs();
+    }
   }
 
   render(): void {
@@ -219,7 +227,7 @@ export class Dashboard {
     const key = character.toLowerCase();
 
     if (key === DEBUG_KEY) {
-      this.toggleLogs();
+      this.debug();
 
       return;
     }
@@ -252,6 +260,20 @@ export class Dashboard {
 
     if (key === UPDATE_KEY) {
       this.update();
+    }
+  }
+
+  private debug(): void {
+    const debugging = this.status.snapshot().debugLog !== null;
+
+    this.handlers.onDebug();
+
+    if (debugging) {
+      this.hideLogs();
+    } else if (this.status.snapshot().debugLog !== null) {
+      this.revealLogs();
+    } else {
+      this.toggleLogs();
     }
   }
 

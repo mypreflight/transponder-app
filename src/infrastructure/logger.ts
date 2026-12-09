@@ -1,5 +1,6 @@
 import { appendFileSync, renameSync, statSync } from 'node:fs';
 import type { LogLevel } from './config/config';
+import type { DebugLog } from './debug-log';
 
 const LEVEL_ORDER: Record<LogLevel, number> = {
   debug: 10,
@@ -34,10 +35,17 @@ export class Logger {
     private readonly filePath: string | null,
     private readonly scope = 'app',
     private readonly sink: LogSink = streamSink,
+    private readonly debugLog: DebugLog | null = null,
   ) {}
 
   child(scope: string): Logger {
-    return new Logger(this.level, this.filePath, scope, this.sink);
+    return new Logger(
+      this.level,
+      this.filePath,
+      scope,
+      this.sink,
+      this.debugLog,
+    );
   }
 
   debug(message: string): void {
@@ -57,14 +65,23 @@ export class Logger {
   }
 
   private write(level: LogLevel, message: string): void {
-    if (LEVEL_ORDER[level] < LEVEL_ORDER[this.level]) {
+    const kept = LEVEL_ORDER[level] >= LEVEL_ORDER[this.level];
+
+    if (!kept && this.debugLog === null) {
       return;
     }
 
     const line = `${new Date().toISOString()} ${level.toUpperCase().padEnd(5)} [${this.scope}] ${redact(message)}`;
 
-    this.sink(line);
-    this.appendToFile(line);
+    this.debugLog?.record(line);
+
+    if (kept || this.debugLog?.isEnabled === true) {
+      this.sink(line);
+    }
+
+    if (kept) {
+      this.appendToFile(line);
+    }
   }
 
   private appendToFile(line: string): void {

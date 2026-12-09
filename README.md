@@ -69,6 +69,7 @@ directory you happen to launch it from:
 | `session.secret`                | your refresh token, encrypted with Windows DPAPI, in a hidden file |
 | `desktop-shortcut.placed`       | a hidden, empty marker: the desktop shortcut was put there once    |
 | `mypreflight-transponder.log`   | the rolling log, capped at 5 MB plus one rotation                  |
+| `log-DD-MM-YYYY-CALLSIGN.txt`   | everything the app logged while debug mode was on, see below       |
 | `.env`                          | optional overrides, only if you write one                          |
 
 Nothing goes to `%APPDATA%`, nothing goes into the registry and no service is
@@ -203,8 +204,9 @@ the counts every few seconds. With the integration off, nothing is shared.
 
 The app looks for GSX on this machine every twenty seconds, so starting GSX after
 the app, or restarting it mid-flight, is picked up on its own. It needs a GSX new
-enough to advertise its service feed; an older one connects and says so rather
-than showing half a turnaround.
+enough to advertise its service feed. One that answers without the feed, or
+without saying hello, is reported as such, and the app asks again twenty seconds
+later, so a GSX still loading is picked up once it offers the feed.
 
 Set `GSX_ENABLED=false` to switch the whole thing off, or `GSX_HOST` and
 `GSX_PORT` if GSX runs on a different machine from the app.
@@ -238,8 +240,23 @@ touchdown are always published on the second they happen.
 | `t`   | switch the transponder between `MODE C` and `STBY` by hand                        |
 | `c`   | publish under a callsign you type, rather than the flight's                       |
 | `r`   | read the current flight again, without waiting for the poll                       |
-| `d`   | show the log                                                                      |
+| `d`   | turn debug mode on or off                                                         |
 | `u`   | download a newer release, when there is one                                       |
+
+### Debug mode
+
+Press `d` and the app opens its log on the dashboard and writes every line it
+logs, debug detail included, to a text file beside the executable named after
+the day and the flight, such as `log-12-12-2026-LH433.txt` for LH433 on
+12 December 2026. The file starts with what the app logged earlier in the run, so
+a problem that began before you pressed `d` is in it too. With no flight yet the
+callsign reads `no-flight`, and a new flight or midnight starts a new file. The
+dashboard names the file while debug mode is on; press `d` again to stop.
+
+In debug mode the GSX lines say what GSX offered when the app connected, every
+snapshot and change it sent, and why the app did or did not start boarding or
+deboarding. Send the file along with a bug report. Tokens are redacted the same
+way as in the everyday log.
 
 ## Development
 

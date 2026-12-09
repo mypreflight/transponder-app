@@ -462,7 +462,7 @@ function hint(input: FrameInput): string {
     key('t', 'xpndr mode'),
     key('c', 'callsign'),
     key('r', 'refresh'),
-    key('d', input.showLogs ? 'hide debug' : 'debug'),
+    key('d', status.debugLog === null ? 'debug' : 'stop debug'),
   ].join(dim(' · '));
 }
 
@@ -503,6 +503,17 @@ function notices(
   if (status.storageFault !== null) {
     blocks.push(
       annotation(reverse(red('!')), 'storage', status.storageFault, width),
+    );
+  }
+
+  if (status.debugLog !== null) {
+    blocks.push(
+      annotation(
+        amber('●'),
+        'debug',
+        `every log line goes to ${status.debugLog} — press [d] to stop`,
+        width,
+      ),
     );
   }
 
