@@ -26,12 +26,16 @@ function script(calls: Recorded[]): string {
   return calls[0]?.args.at(-1) ?? '';
 }
 
+function base64(text: string): string {
+  return Buffer.from(text, 'utf-8').toString('base64');
+}
+
 const RUNNING = 'C:\\Games\\Transponder\\mypreflight-transponder-1.8.0.exe';
 
 describe('WindowsDesktopShortcuts', () => {
   it('reads where the shortcut points and which version it opens', async () => {
     const { run } = recorder({
-      stdout: `${RUNNING}\r\nMyPreflight Transponder v1.8.0`,
+      stdout: `${base64(RUNNING)}\r\n${base64('MyPreflight Transponder v1.8.0')}`,
       status: 'ok',
     });
 
@@ -75,13 +79,22 @@ describe('WindowsDesktopShortcuts', () => {
     );
   });
 
-  it('reads the target back as UTF-8, so a Polish user name survives', async () => {
-    const { run, calls } = recorder({ stdout: '', status: 'ok' });
+  it('reads a Polish user name back intact', async () => {
+    const target = 'C:\\Users\\Michał\\Downloads\\mypreflight-transponder.exe';
+    const { run, calls } = recorder({
+      stdout: `${base64(target)}\r\n${base64('MyPreflight Transponder v1.8.0')}`,
+      status: 'ok',
+    });
 
-    await new WindowsDesktopShortcuts(null, run).read();
+    const shortcut = await new WindowsDesktopShortcuts(
+      null,
+      run,
+      () => true,
+    ).read();
 
+    expect(shortcut?.target).toBe(target);
     expect(script(calls)).toContain(
-      '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)',
+      '[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($link.Path))',
     );
   });
 
@@ -91,15 +104,28 @@ describe('WindowsDesktopShortcuts', () => {
     await new WindowsDesktopShortcuts(null, run).write(RUNNING, '1.8.0');
 
     expect(calls[0]?.file).toBe('powershell.exe');
-    expect(script(calls)).toContain(`$link.TargetPath = '${RUNNING}'`);
+    expect(script(calls)).toContain(`$link.Path = '${RUNNING}'`);
     expect(script(calls)).toContain(
       "$link.WorkingDirectory = 'C:\\Games\\Transponder'",
     );
-    expect(script(calls)).toContain(`$link.IconLocation = '${RUNNING},0'`);
+    expect(script(calls)).toContain(`$link.SetIconLocation('${RUNNING}', 0)`);
     expect(script(calls)).toContain(
       "$link.Description = 'MyPreflight Transponder v1.8.0'",
     );
     expect(script(calls)).toContain('$link.Save()');
+  });
+
+  it('drafts the shortcut first, since only an existing one can be edited in Unicode', async () => {
+    const { run, calls } = recorder({ stdout: '', status: 'ok' });
+
+    await new WindowsDesktopShortcuts(null, run).write(RUNNING, '1.8.0');
+
+    expect(script(calls)).toContain(
+      'if (-not [IO.File]::Exists($path)) { $draft = ',
+    );
+    expect(script(calls)).toContain(
+      "[Activator]::CreateInstance([Type]::GetTypeFromProgID('Shell.Application'))",
+    );
   });
 
   it('survives an apostrophe in the path', async () => {
@@ -112,7 +138,7 @@ describe('WindowsDesktopShortcuts', () => {
 
     expect(script(calls)).toContain("'D:\\Ola''s desk'");
     expect(script(calls)).toContain(
-      "$link.TargetPath = 'D:\\Ola''s stick\\mypreflight-transponder.exe'",
+      "$link.Path = 'D:\\Ola''s stick\\mypreflight-transponder.exe'",
     );
   });
 });

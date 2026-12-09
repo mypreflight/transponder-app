@@ -15,8 +15,10 @@ import {
 const WSCRIPT_SHELL =
   "[Activator]::CreateInstance([Type]::GetTypeFromProgID('WScript.Shell'))";
 
-const UTF8_OUTPUT =
-  '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)';
+const SHELL_APPLICATION =
+  "[Activator]::CreateInstance([Type]::GetTypeFromProgID('Shell.Application'))";
+
+const OPEN_LINK = `$link = ${SHELL_APPLICATION}.NameSpace([IO.Path]::GetDirectoryName($path)).ParseName([IO.Path]::GetFileName($path)).GetLink`;
 
 export class WindowsDesktopShortcuts implements DesktopShortcuts {
   constructor(
@@ -28,14 +30,16 @@ export class WindowsDesktopShortcuts implements DesktopShortcuts {
   async read(): Promise<DesktopShortcut | null> {
     const result = await this.powershell(
       'read the desktop shortcut',
-      `${UTF8_OUTPUT}; ${this.locate()}; if ([IO.File]::Exists($path)) { $link = ${WSCRIPT_SHELL}.CreateShortcut($path); $link.TargetPath; $link.Description }`,
+      `${this.locate()}; if ([IO.File]::Exists($path)) { ${OPEN_LINK}; ${base64('$link.Path')}; ${base64('$link.Description')} }`,
     );
 
     if (result.stdout === '') {
       return null;
     }
 
-    const [target = '', description = ''] = result.stdout.split(/\r?\n/);
+    const [target = '', description = ''] = result.stdout
+      .split(/\r?\n/)
+      .map((line) => Buffer.from(line, 'base64').toString('utf-8'));
 
     return {
       target,
@@ -47,7 +51,7 @@ export class WindowsDesktopShortcuts implements DesktopShortcuts {
   async write(executable: string, version: string): Promise<void> {
     await this.powershell(
       'write the desktop shortcut',
-      `${this.locate()}; $link = ${WSCRIPT_SHELL}.CreateShortcut($path); $link.TargetPath = ${quoted(executable)}; $link.WorkingDirectory = ${quoted(win32.dirname(executable))}; $link.IconLocation = ${quoted(`${executable},0`)}; $link.Description = ${quoted(shortcutDescription(version))}; $link.Save()`,
+      `${this.locate()}; if (-not [IO.File]::Exists($path)) { $draft = ${WSCRIPT_SHELL}.CreateShortcut($path); $draft.TargetPath = [Environment]::SystemDirectory; $draft.Save() }; ${OPEN_LINK}; $link.Path = ${quoted(executable)}; $link.WorkingDirectory = ${quoted(win32.dirname(executable))}; $link.SetIconLocation(${quoted(executable)}, 0); $link.Description = ${quoted(shortcutDescription(version))}; $link.Save()`,
     );
   }
 
@@ -81,4 +85,8 @@ export class WindowsDesktopShortcuts implements DesktopShortcuts {
 
 function quoted(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
+}
+
+function base64(expression: string): string {
+  return `[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(${expression}))`;
 }
