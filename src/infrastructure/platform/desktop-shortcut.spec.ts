@@ -213,12 +213,13 @@ onWindows('WindowsDesktopShortcuts against Windows', () => {
   it(
     'reads a shortcut of the same name that the pilot made',
     async () => {
-      const own = executable('my-own-build.exe');
+      const own = join(desk, 'my-own-build.exe');
+      writeFileSync(own, '');
       const made = await runCommand('powershell.exe', [
         '-NoProfile',
         '-NonInteractive',
         '-Command',
-        `$ErrorActionPreference = 'Stop'; $link = [Activator]::CreateInstance([Type]::GetTypeFromProgID('WScript.Shell')).CreateShortcut([IO.Path]::Combine('${desk.replace(/'/g, "''")}', 'MyPreflight Transponder.lnk')); $link.TargetPath = '${own}'; $link.Save()`,
+        `$ErrorActionPreference = 'Stop'; $link = [Activator]::CreateInstance([Type]::GetTypeFromProgID('WScript.Shell')).CreateShortcut([IO.Path]::Combine('${desk.replace(/'/g, "''")}', 'MyPreflight Transponder.lnk')); $link.TargetPath = '${own.replace(/'/g, "''")}'; $link.Save()`,
       ]);
 
       expect(made.status).toBe('ok');
