@@ -2,7 +2,11 @@ import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { CommandResult, CommandRunner } from './command-runner';
+import {
+  type CommandResult,
+  type CommandRunner,
+  runCommand,
+} from './command-runner';
 import { WindowsDesktopShortcuts } from './desktop-shortcut';
 
 type Recorded = { file: string; args: string[] };
@@ -35,7 +39,7 @@ const RUNNING = 'C:\\Games\\Transponder\\mypreflight-transponder-1.8.0.exe';
 describe('WindowsDesktopShortcuts', () => {
   it('reads where the shortcut points and which version it opens', async () => {
     const { run } = recorder({
-      stdout: `${base64(RUNNING)}\r\n${base64('MyPreflight Transponder v1.8.0')}`,
+      stdout: base64(`${RUNNING}\nMyPreflight Transponder v1.8.0`),
       status: 'ok',
     });
 
@@ -49,6 +53,16 @@ describe('WindowsDesktopShortcuts', () => {
       target: RUNNING,
       description: 'MyPreflight Transponder v1.8.0',
       targetExists: true,
+    });
+  });
+
+  it('reads a shortcut with no target and no description as not ours', async () => {
+    const { run } = recorder({ stdout: base64('\n'), status: 'ok' });
+
+    expect(await new WindowsDesktopShortcuts(null, run).read()).toEqual({
+      target: '',
+      description: '',
+      targetExists: false,
     });
   });
 
@@ -82,7 +96,7 @@ describe('WindowsDesktopShortcuts', () => {
   it('reads a Polish user name back intact', async () => {
     const target = 'C:\\Users\\Michał\\Downloads\\mypreflight-transponder.exe';
     const { run, calls } = recorder({
-      stdout: `${base64(target)}\r\n${base64('MyPreflight Transponder v1.8.0')}`,
+      stdout: base64(`${target}\nMyPreflight Transponder v1.8.0`),
       status: 'ok',
     });
 
@@ -94,7 +108,7 @@ describe('WindowsDesktopShortcuts', () => {
 
     expect(shortcut?.target).toBe(target);
     expect(script(calls)).toContain(
-      '[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($link.Path))',
+      '[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($link.Path + [char]10 + $link.Description))',
     );
   });
 
@@ -190,6 +204,27 @@ onWindows('WindowsDesktopShortcuts against Windows', () => {
       expect(await shortcuts.read()).toEqual({
         target: first,
         description: 'MyPreflight Transponder v1.8.0',
+        targetExists: true,
+      });
+    },
+    POWERSHELL_TIMEOUT_MS,
+  );
+
+  it(
+    'reads a shortcut of the same name that the pilot made',
+    async () => {
+      const own = executable('my-own-build.exe');
+      const made = await runCommand('powershell.exe', [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        `$ErrorActionPreference = 'Stop'; $link = [Activator]::CreateInstance([Type]::GetTypeFromProgID('WScript.Shell')).CreateShortcut([IO.Path]::Combine('${desk.replace(/'/g, "''")}', 'MyPreflight Transponder.lnk')); $link.TargetPath = '${own}'; $link.Save()`,
+      ]);
+
+      expect(made.status).toBe('ok');
+      expect(await new WindowsDesktopShortcuts(desk).read()).toEqual({
+        target: own,
+        description: '',
         targetExists: true,
       });
     },

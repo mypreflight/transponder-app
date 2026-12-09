@@ -30,16 +30,16 @@ export class WindowsDesktopShortcuts implements DesktopShortcuts {
   async read(): Promise<DesktopShortcut | null> {
     const result = await this.powershell(
       'read the desktop shortcut',
-      `${this.locate()}; if ([IO.File]::Exists($path)) { ${OPEN_LINK}; ${base64('$link.Path')}; ${base64('$link.Description')} }`,
+      `${this.locate()}; if ([IO.File]::Exists($path)) { ${OPEN_LINK}; ${base64('$link.Path + [char]10 + $link.Description')} }`,
     );
 
     if (result.stdout === '') {
       return null;
     }
 
-    const [target = '', description = ''] = result.stdout
-      .split(/\r?\n/)
-      .map((line) => Buffer.from(line, 'base64').toString('utf-8'));
+    const [target = '', description = ''] = Buffer.from(result.stdout, 'base64')
+      .toString('utf-8')
+      .split('\n');
 
     return {
       target,

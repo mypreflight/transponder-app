@@ -88,8 +88,8 @@ and without remembering the session. Move it somewhere you own, or point
 
 The first time the app starts, it puts a **MyPreflight Transponder** shortcut on
 your desktop. Each time it starts after that, it makes sure the shortcut opens
-the newest version you have started, so after an update you never hunt for the
-right file:
+the newest version you have started, so once you have started an update, the
+shortcut opens it from then on:
 
 - a newer version started from anywhere takes the shortcut over;
 - an older version started by hand leaves it alone, unless the file the shortcut
