@@ -150,6 +150,9 @@ onWindows('DpapiSecretStore against Windows', () => {
       const store = new DpapiSecretStore(directory);
 
       await store.write('session', 'refresh-1');
+
+      expect(await store.read('session')).toBe('refresh-1');
+
       await store.write('session', 'refresh-2');
 
       expect(await store.read('session')).toBe('refresh-2');

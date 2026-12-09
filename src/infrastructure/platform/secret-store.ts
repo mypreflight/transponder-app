@@ -57,7 +57,7 @@ export class DpapiSecretStore implements SecretStore {
       '-NoProfile',
       '-NonInteractive',
       '-Command',
-      `if (Test-Path ${quoted(this.pathFor(key))}) { $secure = Get-Content ${quoted(this.pathFor(key))} -Force | ConvertTo-SecureString; [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)) }`,
+      `$path = ${quoted(this.pathFor(key))}; if ([IO.File]::Exists($path)) { $secure = Get-Content $path -Force | ConvertTo-SecureString; [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)) }`,
     ]);
 
     return result.status === 'ok' && result.stdout !== ''
@@ -70,7 +70,7 @@ export class DpapiSecretStore implements SecretStore {
       '-NoProfile',
       '-NonInteractive',
       '-Command',
-      `$path = ${quoted(this.pathFor(key))}; if (Test-Path $path) { [IO.File]::SetAttributes($path, 'Normal') }; ConvertTo-SecureString ${quoted(value)} -AsPlainText -Force | ConvertFrom-SecureString | Set-Content $path; [IO.File]::SetAttributes($path, 'Hidden')`,
+      `$path = ${quoted(this.pathFor(key))}; if ([IO.File]::Exists($path)) { [IO.File]::SetAttributes($path, 'Normal') }; ConvertTo-SecureString ${quoted(value)} -AsPlainText -Force | ConvertFrom-SecureString | Set-Content $path; [IO.File]::SetAttributes($path, 'Hidden')`,
     ]);
   }
 
