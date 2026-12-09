@@ -5,6 +5,7 @@ import {
   appDirectory,
   ensureWritable,
   expandVariables,
+  isPackaged,
   resolveStorage,
 } from './paths';
 
@@ -27,6 +28,16 @@ describe('appDirectory', () => {
     expect(
       appDirectory(join('C:', 'nodejs', 'node.exe'), join('C:', 'repo')),
     ).toBe(join('C:', 'repo'));
+  });
+});
+
+describe('isPackaged', () => {
+  it('knows the built executable from a runtime running the sources', () => {
+    expect(
+      isPackaged(join('D:', 'portable', 'mypreflight-transponder.exe')),
+    ).toBe(true);
+    expect(isPackaged(join('C:', 'nodejs', 'node.exe'))).toBe(false);
+    expect(isPackaged('/usr/local/bin/bun')).toBe(false);
   });
 });
 

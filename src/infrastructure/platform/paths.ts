@@ -21,13 +21,15 @@ export type Storage = {
   writable: boolean;
 };
 
+export function isPackaged(execPath: string = process.execPath): boolean {
+  return !RUNTIMES.includes(basename(execPath).toLowerCase());
+}
+
 export function appDirectory(
   execPath: string = process.execPath,
   cwd: string = process.cwd(),
 ): string {
-  return RUNTIMES.includes(basename(execPath).toLowerCase())
-    ? cwd
-    : dirname(execPath);
+  return isPackaged(execPath) ? dirname(execPath) : cwd;
 }
 
 export function expandVariables(

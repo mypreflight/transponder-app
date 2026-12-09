@@ -56,7 +56,8 @@ No installer, nothing to configure.
 3. Start the simulator, and Discord if you use it.
 4. Start the app by double-click. It opens MyPreflight in your browser: sign in
    there and approve the code the app shows.
-5. Your flight is going to be tracked automatically!
+5. Your flight is going to be tracked automatically! From now on, start it from
+   the **MyPreflight Transponder** shortcut it puts on your desktop.
 
 ### Portable, and it stays that way
 
@@ -66,11 +67,14 @@ directory you happen to launch it from:
 | File                            | What it holds                                                      |
 |---------------------------------|--------------------------------------------------------------------|
 | `session.secret`                | your refresh token, encrypted with Windows DPAPI, in a hidden file |
+| `desktop-shortcut.placed`       | a hidden, empty marker: the desktop shortcut was put there once    |
 | `mypreflight-transponder.log`   | the rolling log, capped at 5 MB plus one rotation                  |
 | `.env`                          | optional overrides, only if you write one                          |
 
-Nothing goes to `%APPDATA%`, nothing goes into the registry, no service is
-registered and no shortcut is created. Deleting the folder uninstalls the app.
+Nothing goes to `%APPDATA%`, nothing goes into the registry and no service is
+registered. The one thing outside the folder is the **MyPreflight Transponder**
+shortcut on your desktop. Deleting the folder and that shortcut uninstalls the
+app.
 Carry the folder on a stick if you like; the session is the one thing that does
 not travel, because DPAPI ties it to the Windows account that signed in, so on a
 different machine the app simply asks you to sign in again.
@@ -79,6 +83,21 @@ If the folder cannot be written to — `C:\Program Files`, a read-only stick, a
 locked share — the app says so on the dashboard and runs anyway, without a log
 and without remembering the session. Move it somewhere you own, or point
 `DATA_DIR` at a folder you can write to.
+
+### The desktop shortcut
+
+The first time the app starts, it puts a **MyPreflight Transponder** shortcut on
+your desktop. Each time it starts after that, it makes sure the shortcut opens
+the newest version you have started, so once you have started an update, the
+shortcut opens it from then on:
+
+- a newer version started from anywhere takes the shortcut over;
+- an older version started by hand leaves it alone, unless the file the shortcut
+  opens is gone;
+- a shortcut you deleted stays deleted, and one of the same name that the app
+  did not make is never touched.
+
+Set `DESKTOP_SHORTCUT=false` to keep the app off your desktop altogether.
 
 ### Updates
 
@@ -94,6 +113,11 @@ Press `u` and it downloads that release into your Downloads folder as
 than over it, and checks the download against the checksum GitHub publishes
 before keeping it. Then quit the app and swap the executable for the new one —
 it never replaces itself while running, and never restarts on its own.
+
+Move the new file into the app's folder and start it once: the desktop shortcut
+follows it, and your session and log stay where they are. Starting it straight
+from Downloads works too, and the shortcut follows it there, but Downloads then
+keeps its own session, so the app asks you to sign in once more.
 
 For an unattended machine, `mypreflight-transponder.exe --download-update` does
 the same thing and exits: nothing to download, or the path it wrote.
