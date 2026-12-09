@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -147,9 +148,38 @@ onWindows('DpapiSecretStore against Windows', () => {
   it(
     'keeps the session hidden and readable across a token refresh',
     async () => {
-      const store = new DpapiSecretStore(directory);
+      const debugRun: CommandRunner = (file, args) =>
+        new Promise((resolve) => {
+          execFile(
+            file,
+            args,
+            { windowsHide: true },
+            (error, stdout, stderr) => {
+              console.log(
+                JSON.stringify({
+                  command: args[args.length - 1],
+                  error: error?.message ?? null,
+                  stdout: stdout.toString(),
+                  stderr: stderr.toString(),
+                }),
+              );
+              resolve({
+                stdout: stdout.toString().trim(),
+                status: error === null ? 'ok' : 'failed',
+              });
+            },
+          );
+        });
+      const store = new DpapiSecretStore(directory, debugRun);
 
       await store.write('session', 'refresh-1');
+
+      console.log(
+        JSON.stringify({
+          exists: existsSync(join(directory, 'session.secret')),
+          hidden: await isHidden(join(directory, 'session.secret')),
+        }),
+      );
 
       expect(await store.read('session')).toBe('refresh-1');
 
