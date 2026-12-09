@@ -63,11 +63,11 @@ No installer, nothing to configure.
 Everything the app writes lives in the folder the executable sits in, whichever
 directory you happen to launch it from:
 
-| File                            | What it holds                                          |
-|---------------------------------|--------------------------------------------------------|
-| `session.secret`                | your refresh token, encrypted with Windows DPAPI       |
-| `mypreflight-transponder.log`   | the rolling log, capped at 5 MB plus one rotation      |
-| `.env`                          | optional overrides, only if you write one              |
+| File                            | What it holds                                                      |
+|---------------------------------|--------------------------------------------------------------------|
+| `session.secret`                | your refresh token, encrypted with Windows DPAPI, in a hidden file |
+| `mypreflight-transponder.log`   | the rolling log, capped at 5 MB plus one rotation                  |
+| `.env`                          | optional overrides, only if you write one                          |
 
 Nothing goes to `%APPDATA%`, nothing goes into the registry, no service is
 registered and no shortcut is created. Deleting the folder uninstalls the app.
