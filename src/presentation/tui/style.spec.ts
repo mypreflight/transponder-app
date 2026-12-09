@@ -1,6 +1,7 @@
 import {
   bold,
   dim,
+  ellipsize,
   green,
   hasStyle,
   toVisibleWidth,
@@ -86,5 +87,31 @@ describe('toVisibleWidth', () => {
 
   it('survives a width of zero', () => {
     expect(visibleWidth(toVisibleWidth(green('ok'), 0))).toBe(0);
+  });
+});
+
+describe('ellipsize', () => {
+  it('leaves text that fits alone', () => {
+    expect(ellipsize(green('ok'), 2)).toBe(green('ok'));
+  });
+
+  it('cuts text that does not fit and says so with an ellipsis', () => {
+    process.env.NO_COLOR = '1';
+
+    try {
+      expect(ellipsize('transponder', 6)).toBe('trans…');
+    } finally {
+      delete process.env.NO_COLOR;
+    }
+  });
+
+  it('keeps to the width in visible columns when the text is styled', () => {
+    expect(visibleWidth(ellipsize(green('transponder'), 6))).toBe(6);
+  });
+
+  it('closes a style it cuts through', () => {
+    expect(ellipsize(green('transponder'), 6).endsWith('\u001b[0m…')).toBe(
+      true,
+    );
   });
 });

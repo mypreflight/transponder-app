@@ -1,4 +1,5 @@
 import { isUpdateAvailable } from '../../domain/release';
+import type { DashboardView } from '../../application/ports/dashboard-view';
 import type { StatusRegistry } from '../../application/status';
 import type { PromptInput } from './prompt';
 import { type FramePrompt, renderFrame, renderTitle } from './frame';
@@ -12,13 +13,14 @@ const REFRESH_KEY = 'r';
 const SESSION_KEY = 's';
 const TRANSMIT_KEY = 't';
 const UPDATE_KEY = 'u';
+const VIEW_KEY = 'v';
 const CANCEL = '\u0003';
 const ESCAPE = '\u001b';
 const ENTER = ['\r', '\n'];
 const BACKSPACE = ['\u0008', '\u007f'];
 const MAX_CALLSIGN = 12;
 
-export type Columns = () => number;
+export type TerminalSize = () => { columns: number; rows: number | null };
 
 export type DashboardHandlers = {
   onQuit: () => void;
@@ -30,6 +32,7 @@ export type DashboardHandlers = {
   onRefresh: () => void;
   onUpdate: () => void;
   onDebug: () => void;
+  onView: (view: DashboardView) => void;
 };
 
 const IGNORE: DashboardHandlers = {
@@ -42,6 +45,7 @@ const IGNORE: DashboardHandlers = {
   onRefresh: () => undefined,
   onUpdate: () => undefined,
   onDebug: () => undefined,
+  onView: () => undefined,
 };
 
 type Field = {
@@ -64,8 +68,9 @@ export class Dashboard {
     private readonly screen: Screen,
     private readonly status: StatusRegistry,
     private readonly version: string,
-    private readonly columns: Columns,
+    private readonly size: TerminalSize,
     private readonly input: PromptInput | null = null,
+    private view: DashboardView = 'rich',
   ) {}
 
   append(line: string): void {
@@ -123,13 +128,16 @@ export class Dashboard {
 
   render(): void {
     const status = this.status.snapshot();
+    const { columns, rows } = this.size();
 
     this.screen.title(renderTitle(status));
     this.screen.paint(
       renderFrame({
         status,
         version: this.version,
-        columns: this.columns(),
+        columns,
+        rows,
+        view: this.view,
         logs: this.logs,
         showLogs: this.showLogs,
         prompt: this.prompt(),
@@ -260,7 +268,20 @@ export class Dashboard {
 
     if (key === UPDATE_KEY) {
       this.update();
+
+      return;
     }
+
+    if (key === VIEW_KEY) {
+      this.switchView();
+    }
+  }
+
+  private switchView(): void {
+    this.view = this.view === 'rich' ? 'simple' : 'rich';
+    this.handlers.onView(this.view);
+    this.screen.invalidate();
+    this.render();
   }
 
   private debug(): void {
