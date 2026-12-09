@@ -1,3 +1,8 @@
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { CommandResult, CommandRunner } from './command-runner';
 import {
   DpapiSecretStore,
@@ -89,6 +94,110 @@ describe('DpapiSecretStore', () => {
       await new DpapiSecretStore('C:\\data', run).read('session'),
     ).toBeNull();
   });
+
+  it('hides the blob from the folder it sits in', async () => {
+    const { run, calls } = recorder({ stdout: '', status: 'ok' });
+
+    await new DpapiSecretStore('C:\\data', run).write('session', 'refresh-1');
+
+    expect(calls[0]?.args.join(' ')).toContain(
+      "[IO.File]::SetAttributes($path, 'Hidden')",
+    );
+  });
+
+  it('forces the hidden blob away on sign-out', async () => {
+    const { run, calls } = recorder({ stdout: '', status: 'ok' });
+
+    await new DpapiSecretStore('C:\\data', run).clear('session');
+
+    expect(calls[0]?.args.join(' ')).toContain(
+      "Remove-Item 'C:\\data\\session.secret' -Force",
+    );
+  });
+});
+
+const onWindows = process.platform === 'win32' ? describe : describe.skip;
+
+onWindows('DpapiSecretStore against Windows', () => {
+  const POWERSHELL_TIMEOUT_MS = 60_000;
+  const launchedFromExplorer = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([name]) => name.toLowerCase() !== 'psmodulepath',
+    ),
+  );
+  const run: CommandRunner = (file, args) =>
+    new Promise((resolve) => {
+      execFile(
+        file,
+        args,
+        { windowsHide: true, env: launchedFromExplorer },
+        (error, stdout) => {
+          resolve({
+            stdout: stdout.toString().trim(),
+            status: error === null ? 'ok' : 'failed',
+          });
+        },
+      );
+    });
+  let directory: string;
+
+  beforeEach(async () => {
+    directory = await mkdtemp(join(tmpdir(), 'secret-store-'));
+  });
+
+  afterEach(async () => {
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  function sessionFile(): string {
+    return join(directory, 'session.secret');
+  }
+
+  async function isHidden(path: string): Promise<boolean> {
+    const result = await run('powershell.exe', [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      `[IO.File]::GetAttributes('${path}').HasFlag([IO.FileAttributes]::Hidden)`,
+    ]);
+
+    return result.stdout === 'True';
+  }
+
+  it(
+    'keeps the session hidden and readable across a token refresh',
+    async () => {
+      const store = new DpapiSecretStore(directory, run);
+
+      await store.write('session', 'refresh-1');
+
+      expect(await isHidden(sessionFile())).toBe(true);
+      expect(await store.read('session')).toBe('refresh-1');
+
+      await store.write('session', 'refresh-2');
+
+      expect(await isHidden(sessionFile())).toBe(true);
+      expect(await store.read('session')).toBe('refresh-2');
+    },
+    POWERSHELL_TIMEOUT_MS,
+  );
+
+  it(
+    'removes the hidden session on sign-out',
+    async () => {
+      const store = new DpapiSecretStore(directory, run);
+
+      await store.write('session', 'refresh-1');
+
+      expect(existsSync(sessionFile())).toBe(true);
+
+      await store.clear('session');
+
+      expect(existsSync(sessionFile())).toBe(false);
+      expect(await store.read('session')).toBeNull();
+    },
+    POWERSHELL_TIMEOUT_MS,
+  );
 });
 
 describe('secretStoreFor', () => {
