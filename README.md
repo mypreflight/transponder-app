@@ -68,6 +68,7 @@ directory you happen to launch it from:
 |---------------------------------|--------------------------------------------------------------------|
 | `session.secret`                | your refresh token, encrypted with Windows DPAPI, in a hidden file |
 | `desktop-shortcut.placed`       | a hidden, empty marker: the desktop shortcut was put there once    |
+| `simple-view.chosen`            | a hidden, empty marker: you switched to the simple view            |
 | `mypreflight-transponder.log`   | the rolling log, capped at 5 MB plus one rotation                  |
 | `log-DD-MM-YYYY-CALLSIGN.txt`   | everything the app logged while debug mode was on, see below       |
 | `.env`                          | optional overrides, only if you write one                          |
@@ -128,20 +129,41 @@ the same thing and exits: nothing to download, or the path it wrote.
 Start a flight in the platform first. The callsign comes from that flight, so
 nothing is published without one.
 
-The dashboard has five sections: who is signed in, the current flight, the
-transponder, Discord, and the state of both services. A sixth appears while
-GSX is working your aircraft.
+The dashboard opens with who is signed in, the app's version and one line on
+everything it talks to: the simulator, MyPreflight's tracker, the ADS-B receiver
+and Discord. A filled dot means connected; anything else says what is wrong with
+a shape you can read without colour. Below it the transponder reads like the face
+of one, then comes the current flight with what Discord shows, and the ground
+services while GSX works your aircraft. The keys sit on the bottom row of the
+window, and the log, when it is open, fills the space in between.
 
 ```
-╭─ 3 XPNDR ─────────────────╮╭─ 4 COMMS ─────────────────────────────────────╮
-│ sim:      ● connected     ││ discord:  ● connected                         │
-│ callsign: [LH455]         ││ presence: [ON]                                │
-│ tail:     [SP-LVD]        ││ BER -> WAW                                    │
-│ squawk:   [2000]          ││ Cruise, landing at 15:50z                     │
-│ mode:     [MODE C]        ││                                               │
-│ spd:      451kt           ││                                               │
-│ call:     11:30:30z       ││                                               │
-╰───────────────────────────╯╰───────────────────────────────────────────────╯
+  MYPREFLIGHT · transponder                               Rick Doe · v1.10.0
+  ● sim   ● tracker 3.108.0   ● adsb 1.2.9   ● discord           presence on
+
+╭─ XPNDR ────────────────────────────────────────────────────────────────────╮
+│ AAL4908     2000       MODE C     N720AN    0 kt    12:41:10z              │
+│ callsign    squawk    mode        tail      GS      last report            │
+╰────────────────────────────────────────────────────────────────────────────╯
+╭─ FLIGHT ───────────────────────────────────────────────────────────────────╮
+│ AAL4908   BOS → PHL                                                        │
+│ airframe B77W   tail N720AN                                                │
+│ discord  Boston (BOS) -> Philadelphia (PHL) · Boarding, takeoff at 13:15 … │
+╰────────────────────────────────────────────────────────────────────────────╯
+```
+
+Press `v` for the simple view: the wordmark and the four readings a transponder
+shows, nothing else. Anything you have to act on, such as a sign-in code or a
+fault, still appears below them. The app remembers the view you chose for the
+next start.
+
+```
+  MYPREFLIGHT · transponder                                          v1.10.0
+
+  CALLSIGN    AAL4908
+  SQUAWK      2000
+  MODE         MODE C
+  TAIL        N720AN
 ```
 
 ### Signing in
@@ -176,17 +198,17 @@ what is happening on the dashboard: who is boarding, how many are aboard, how th
 holds are filling, how much fuel has gone in.
 
 ```
-╭─ 6 GROUND ────────────────────────────────────────────────────────────────╮
-│ EDDB · Gate A15                                                           │
-│ boarding   [RUNNING]    30/122 pax · bags 40% · front 16/20 ULDs           │
-│ refueling  [RUNNING]    2221 kg loaded                                     │
-│ jetway     [DONE]       docked                                             │
-╰───────────────────────────────────────────────────────────────────────────╯
+╭─ GROUND ───────────────────────────────────────────────── KBOS · Gate B30 ─╮
+│ catering    DONE                                                           │
+│ refueling   RUNNING            9840 kg loaded                              │
+│ boarding    RUNNING  ███░░░░░  112/296 pax · bags 40%                      │
+│ jetway      DONE               docked                                      │
+╰────────────────────────────────────────────────────────────────────────────╯
 ```
 
 It is entirely optional and it reads only — nothing is ever sent to GSX, and no
 service is requested, bypassed or cancelled on your behalf. If GSX is not
-installed the section simply never appears and nothing reports a fault.
+installed the box simply never appears and nothing reports a fault.
 
 With the GSX integration turned on in your MyPreflight settings, the app also
 acts on what it reads: when you request boarding through GSX on a checked-in
@@ -241,6 +263,7 @@ touchdown are always published on the second they happen.
 | `c`   | publish under a callsign you type, rather than the flight's                       |
 | `r`   | read the current flight again, without waiting for the poll                       |
 | `d`   | turn debug mode on or off                                                         |
+| `v`   | switch between the full dashboard and the simple view                             |
 | `u`   | download a newer release, when there is one                                       |
 
 ### Debug mode
@@ -251,7 +274,8 @@ the day and the flight, such as `log-12-12-2026-LH433.txt` for LH433 on
 12 December 2026. The file starts with what the app logged earlier in the run, so
 a problem that began before you pressed `d` is in it too. With no flight yet the
 callsign reads `no-flight`, and a new flight or midnight starts a new file. The
-dashboard names the file while debug mode is on; press `d` again to stop.
+log's heading names the file while debug mode is on (the simple view names it
+above the keys); press `d` again to stop.
 
 In debug mode the GSX lines say what GSX offered when the app connected, every
 snapshot and change it sent, and why the app did or did not start boarding or

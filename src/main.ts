@@ -87,6 +87,12 @@ import {
   SHORTCUT_MARKER_FILE,
 } from './infrastructure/platform/shortcut-marker';
 import type { ShortcutMarker } from './application/ports/desktop-shortcut';
+import type { ViewPreference } from './application/ports/dashboard-view';
+import {
+  FileViewPreference,
+  InMemoryViewPreference,
+  SIMPLE_VIEW_MARKER_FILE,
+} from './infrastructure/platform/view-preference';
 
 const SESSION_FILE = 'session.json';
 
@@ -395,14 +401,19 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  const viewPreference = viewPreferenceFor(storage);
   const dashboard =
     process.stdout.isTTY === true
       ? new Dashboard(
           new Screen(process.stdout),
           status,
           process.env.APP_VERSION ?? 'dev',
-          () => process.stdout.columns ?? 80,
+          () => ({
+            columns: process.stdout.columns ?? 80,
+            rows: process.stdout.rows ?? null,
+          }),
           process.stdin,
+          await viewPreference.read(),
         )
       : null;
 
@@ -585,6 +596,13 @@ async function bootstrap(): Promise<void> {
       onRefresh: refreshCurrentFlight,
       onUpdate: downloadRelease,
       onDebug: toggleDebug,
+      onView: (view) => {
+        void viewPreference.remember(view).catch((error: unknown) => {
+          logger.warn(
+            `could not remember the ${view} view for the next start: ${describeError(error)}`,
+          );
+        });
+      },
     });
     process.stdout.on('resize', () => dashboard.resize());
   }
@@ -775,6 +793,12 @@ function tokenStoreFor(storage: Storage): TokenStore {
     : new SecretTokenStore(secrets);
 }
 
+function viewPreferenceFor(storage: Storage): ViewPreference {
+  return storage.writable
+    ? new FileViewPreference(join(storage.directory, SIMPLE_VIEW_MARKER_FILE))
+    : new InMemoryViewPreference();
+}
+
 function shortcutMarkerFor(storage: Storage): ShortcutMarker {
   return storage.writable
     ? new FileShortcutMarker(join(storage.directory, SHORTCUT_MARKER_FILE))
@@ -921,7 +945,9 @@ if (process.argv.includes('--version')) {
   void useUtf8Console(process.platform).then(() => gsxCapture());
 } else if (process.argv.includes('--print-frame')) {
   void useUtf8Console(process.platform).then(() => {
-    process.stdout.write(`${previewFrame(version())}\n`);
+    process.stdout.write(
+      `${previewFrame(version(), process.argv.includes('--simple') ? 'simple' : 'rich')}\n`,
+    );
   });
 } else {
   void bootstrap().catch((error: unknown) => {

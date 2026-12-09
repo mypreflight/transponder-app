@@ -29,7 +29,8 @@ $glyphs = @{
   'box corner'      = 0x256D
   'box corner end'  = 0x256F
   'box side'        = 0x2502
-  'heavy rule'      = 0x2550
+  'progress block'  = 0x2588
+  'route arrow'     = 0x2192
   'connected dot'   = 0x25CF
   'escape'          = 0x1B
 }

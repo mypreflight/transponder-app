@@ -38,6 +38,20 @@ export function hasStyle(text: string): boolean {
   return SGR.test(text);
 }
 
+export function ellipsize(text: string, width: number): string {
+  const room = Math.max(width, 0);
+
+  if (visibleWidth(text) <= room) {
+    return text;
+  }
+
+  if (room === 0) {
+    return '';
+  }
+
+  return `${toVisibleWidth(text, room - 1)}…`;
+}
+
 export function toVisibleWidth(text: string, width: number): string {
   const room = Math.max(width, 0);
 

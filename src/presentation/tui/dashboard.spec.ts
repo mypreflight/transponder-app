@@ -83,7 +83,13 @@ function dashboard(): {
     out,
     input,
     status,
-    view: new Dashboard(new Screen(out), status, '0.3.0', () => 80, input),
+    view: new Dashboard(
+      new Screen(out),
+      status,
+      '0.3.0',
+      () => ({ columns: 80, rows: null }),
+      input,
+    ),
   };
 }
 
@@ -100,6 +106,7 @@ function handlers(
     onRefresh: () => undefined,
     onUpdate: () => undefined,
     onDebug: () => undefined,
+    onView: () => undefined,
     ...overrides,
   };
 }
@@ -119,6 +126,73 @@ function type(input: FakeInput, text: string): void {
 }
 
 describe('Dashboard', () => {
+  it('switches to the simple view on v and back again, saying which it chose', () => {
+    const { out, input, view } = dashboard();
+    const chosen: string[] = [];
+
+    view.start(handlers({ onView: (each) => chosen.push(each) }));
+    out.written.length = 0;
+    input.press('v');
+    const simple = out.all;
+    out.written.length = 0;
+    input.press('V');
+    const rich = out.all;
+    view.stop();
+
+    expect(chosen).toEqual(['simple', 'rich']);
+    expect(simple).toContain('CALLSIGN');
+    expect(simple).not.toContain('XPNDR');
+    expect(rich).toContain('XPNDR');
+  });
+
+  it('starts on the view it is given', () => {
+    const out = new FakeOutput();
+    const view = new Dashboard(
+      new Screen(out),
+      new StatusRegistry(),
+      '0.3.0',
+      () => ({ columns: 80, rows: null }),
+      new FakeInput(),
+      'simple',
+    );
+
+    view.start(handlers());
+    view.stop();
+
+    expect(out.all).toContain('CALLSIGN');
+  });
+
+  it('keeps the key hints on the bottom row of the terminal', () => {
+    const out = new FakeOutput();
+    const view = new Dashboard(
+      new Screen(out),
+      new StatusRegistry(),
+      '0.3.0',
+      () => ({ columns: 80, rows: 30 }),
+      new FakeInput(),
+    );
+
+    process.env.NO_COLOR = '1';
+
+    try {
+      view.start(handlers());
+      view.stop();
+    } finally {
+      delete process.env.NO_COLOR;
+    }
+
+    const row = (number: number): string => {
+      const marker = `\u001b[${number};1H\u001b[2K`;
+      const from = out.all.lastIndexOf(marker) + marker.length;
+      const to = out.all.indexOf('\u001b[', from + 1);
+
+      return out.all.slice(from, to);
+    };
+
+    expect(row(29)).toContain('sign in');
+    expect(row(30)).toContain('view');
+  });
+
   it('paints as soon as it starts', () => {
     const { out, view } = dashboard();
 
