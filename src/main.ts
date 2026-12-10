@@ -65,6 +65,8 @@ import {
 } from './application/transponder-status.publisher';
 import { TurnaroundServicePublisher } from './application/turnaround-service.publisher';
 import { ParkedStandPublisher } from './application/parked-stand.publisher';
+import { localFeedOf } from './domain/local-feed';
+import { LocalFeedServer } from './presentation/local-feed/server';
 import { GsxClient } from './infrastructure/gsx/client';
 import { PresenceFeed } from './application/presence.feed';
 import {
@@ -206,9 +208,29 @@ async function bootstrap(): Promise<void> {
     logger.child('gsx'),
   );
   const parkedStand = new ParkedStandPublisher(api, logger.child('gsx'));
+  let currentFlightId: string | null = null;
+  const localFeed =
+    config.gsx.enabled && config.localFeed.enabled
+      ? new LocalFeedServer({
+          port: config.localFeed.port,
+          origins: config.localFeed.origins,
+          read: () =>
+            localFeedOf(
+              currentFlightId,
+              status.snapshot().groundHandling,
+              groundFeed.services(),
+            ),
+          logger: logger.child('feed'),
+        })
+      : null;
   const transponderStatus = new TransponderStatusPublisher(
     api,
-    () => transponderStatusOf(status.snapshot(), config.gsx.enabled),
+    () =>
+      transponderStatusOf(
+        status.snapshot(),
+        config.gsx.enabled,
+        localFeed?.port() ?? null,
+      ),
     logger.child('status'),
   );
 
@@ -373,6 +395,7 @@ async function bootstrap(): Promise<void> {
       );
       applyCallsign(flight?.callsign ?? null);
       applySchedule(flight?.status ?? null);
+      currentFlightId = flight?.id ?? null;
       groundFeed.setCurrentFlight(flight?.id ?? null);
       gsxAutomation.setFlight(
         flight === null ? null : { id: flight.id, status: flight.status },
@@ -405,6 +428,7 @@ async function bootstrap(): Promise<void> {
         status.setService(null);
         applyCallsign(null);
         applySchedule(null);
+        currentFlightId = null;
         groundFeed.setCurrentFlight(null);
         gsxAutomation.setFlight(null);
         groundHandling.setFlight(null);
@@ -725,6 +749,13 @@ async function bootstrap(): Promise<void> {
       }
     },
   });
+
+  if (localFeed !== null) {
+    supervisor.start({
+      name: 'feed',
+      run: (signal) => localFeed.run(signal),
+    });
+  }
 
   supervisor.start({
     name: 'transponder-status',

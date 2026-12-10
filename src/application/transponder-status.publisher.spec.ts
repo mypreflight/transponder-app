@@ -122,6 +122,21 @@ describe('TransponderStatusPublisher', () => {
     ]);
   });
 
+  it('reports straight away once the live feed for the browser opens', async () => {
+    const { publisher, sent, links, clock } = setup();
+    publisher.setFlight(FLIGHT_ID);
+    await publisher.evaluate();
+
+    links.current = { ...links.current, localFeedPort: 47744 };
+    clock.now += 1_000;
+    await publisher.evaluate();
+
+    expect(sent.map(({ report }) => report)).toEqual([
+      { simulator: 'connected', gsx: 'searching' },
+      { simulator: 'connected', gsx: 'searching', localFeedPort: 47744 },
+    ]);
+  });
+
   it('stops reporting once the flight is gone', async () => {
     const { publisher, sent, clock } = setup();
 
@@ -212,5 +227,23 @@ describe('transponderStatusOf', () => {
     const status = new StatusRegistry();
 
     expect(transponderStatusOf(status.snapshot(), false).gsx).toBe('off');
+  });
+
+  it('names the port of the live feed for the browser while it is open', () => {
+    const status = new StatusRegistry();
+
+    expect(transponderStatusOf(status.snapshot(), true, 47744)).toEqual({
+      simulator: 'disconnected',
+      gsx: 'searching',
+      localFeedPort: 47744,
+    });
+  });
+
+  it('names no port while the live feed for the browser is closed, as an older API takes none', () => {
+    const status = new StatusRegistry();
+
+    expect(
+      transponderStatusOf(status.snapshot(), true, null),
+    ).not.toHaveProperty('localFeedPort');
   });
 });

@@ -87,6 +87,7 @@ export class TransponderStatusPublisher {
 export function transponderStatusOf(
   snapshot: StatusSnapshot,
   gsxEnabled: boolean,
+  localFeedPort: number | null = null,
 ): TransponderStatusReport {
   return {
     simulator:
@@ -94,6 +95,7 @@ export function transponderStatusOf(
         ? 'connected'
         : 'disconnected',
     gsx: gsxEnabled ? snapshot.groundHandling : 'off',
+    ...(localFeedPort === null ? {} : { localFeedPort }),
   };
 }
 
@@ -101,5 +103,9 @@ function sameReport(
   left: TransponderStatusReport,
   right: TransponderStatusReport,
 ): boolean {
-  return left.simulator === right.simulator && left.gsx === right.gsx;
+  return (
+    left.simulator === right.simulator &&
+    left.gsx === right.gsx &&
+    left.localFeedPort === right.localFeedPort
+  );
 }

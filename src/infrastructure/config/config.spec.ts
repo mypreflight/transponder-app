@@ -44,6 +44,47 @@ describe('loadConfig', () => {
     },
   );
 
+  it('serves the live feed to MyPreflight only, on the built-in port', () => {
+    const config = loadConfig({});
+
+    expect(config.localFeed).toEqual({
+      enabled: true,
+      port: BUILT_IN.localFeedPort,
+      origins: ['https://app.mypreflight.io'],
+    });
+  });
+
+  it('lets the environment add the origins of a development web app', () => {
+    const config = loadConfig({
+      LOCAL_FEED_ORIGINS:
+        ' http://localhost:5173/ , https://app.mypreflight.io ,',
+    });
+
+    expect(config.localFeed.origins).toEqual([
+      'https://app.mypreflight.io',
+      'http://localhost:5173',
+    ]);
+  });
+
+  it.each(['80', '65536', '4774.5', 'later'])(
+    'keeps the built-in port of the live feed when LOCAL_FEED_PORT is %s',
+    (value) => {
+      expect(loadConfig({ LOCAL_FEED_PORT: value }).localFeed.port).toBe(
+        BUILT_IN.localFeedPort,
+      );
+    },
+  );
+
+  it('lets the environment move or switch off the live feed', () => {
+    const config = loadConfig({
+      LOCAL_FEED_PORT: '48000',
+      LOCAL_FEED_ENABLED: 'off',
+    });
+
+    expect(config.localFeed.port).toBe(48_000);
+    expect(config.localFeed.enabled).toBe(false);
+  });
+
   it('lets the environment override a built-in value', () => {
     const config = loadConfig({ API_BASE_URL: 'https://staging.example.com' });
 
