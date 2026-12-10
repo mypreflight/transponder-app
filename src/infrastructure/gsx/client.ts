@@ -27,15 +27,25 @@ export const MAX_LOGGED_FRAME = 20_000;
 
 export type GsxStatus = 'searching' | 'connected' | 'unsupported';
 
+export const GSX_PARKED_STATE = 5;
+
 export type GsxStand = {
   airport: string | null;
   parking: string | null;
+};
+
+export type GsxParking = {
+  airport: string | null;
+  parking: string | null;
+  parked: boolean;
+  gateProperties: string[];
 };
 
 export type GsxClientHandlers = {
   onStatus: (status: GsxStatus) => void;
   onServices: (services: GroundService[]) => void;
   onStand: (stand: GsxStand) => void;
+  onParking?: (parking: GsxParking) => void;
 };
 
 export type GsxClientOptions = {
@@ -254,6 +264,12 @@ export class GsxClient {
       airport: icaoOf(this.state.get('airport')),
       parking: textOf(this.state.get('parking')),
     });
+    this.handlers.onParking?.({
+      airport: icaoOf(this.state.get('airport')),
+      parking: textOf(this.state.get('parking')),
+      parked: this.state.get('state') === GSX_PARKED_STATE,
+      gateProperties: textsOf(this.state.get('gateProperties')),
+    });
   }
 
   private forget(status: GsxStatus = 'searching'): void {
@@ -261,6 +277,12 @@ export class GsxClient {
     this.handlers.onStatus(status);
     this.handlers.onServices([]);
     this.handlers.onStand({ airport: null, parking: null });
+    this.handlers.onParking?.({
+      airport: null,
+      parking: null,
+      parked: false,
+      gateProperties: [],
+    });
   }
 }
 
@@ -274,6 +296,18 @@ function icaoOf(value: unknown): string | null {
 
 function textOf(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null;
+}
+
+function textsOf(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value.flatMap((entry: unknown) => {
+    const text = textOf(entry);
+
+    return text === null ? [] : [text];
+  });
 }
 
 function clipped(raw: string): string {

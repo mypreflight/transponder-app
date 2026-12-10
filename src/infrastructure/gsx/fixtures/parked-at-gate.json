@@ -1,0 +1,64 @@
+[
+  {
+    "v": 1,
+    "type": "patch",
+    "ts": 1796852936,
+    "path": "/state",
+    "value": 5
+  },
+  {
+    "v": 1,
+    "type": "patch",
+    "ts": 1796852936,
+    "path": "/airport",
+    "value": {
+      "icao": "EHAM",
+      "name": "Schiphol",
+      "country": "Netherlands"
+    }
+  },
+  {
+    "v": 1,
+    "type": "patch",
+    "ts": 1796852936,
+    "path": "/parking",
+    "value": "E-Pier => Heavy | Gate E7"
+  },
+  {
+    "v": 1,
+    "type": "patch",
+    "ts": 1796852936,
+    "path": "/gateProperties",
+    "value": [
+      "Gate Heavy",
+      "SafeDockTS24Screen",
+      "jetway",
+      "underground fuel",
+      "no bus",
+      "max wingspan 66m",
+      "airlines CAL, CES, CPA, CSN +7"
+    ]
+  },
+  {
+    "v": 1,
+    "type": "patch",
+    "ts": 1796853275,
+    "path": "/parking",
+    "value": "E-Pier => Heavy | Gate E5"
+  },
+  {
+    "v": 1,
+    "type": "patch",
+    "ts": 1796853275,
+    "path": "/gateProperties",
+    "value": [
+      "Gate Heavy",
+      "SafeDockTS24Screen",
+      "jetway",
+      "underground fuel",
+      "no bus",
+      "max wingspan 62m",
+      "airlines CAL, CES, CPA, CSN +7"
+    ]
+  }
+]

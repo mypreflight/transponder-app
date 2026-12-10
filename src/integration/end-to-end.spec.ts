@@ -25,6 +25,7 @@ import { GsxAutomation } from '../application/gsx-automation';
 import { GroundHandlingPublisher } from '../application/ground-handling.publisher';
 import { TransponderStatusPublisher } from '../application/transponder-status.publisher';
 import { TurnaroundServicePublisher } from '../application/turnaround-service.publisher';
+import { ParkedStandPublisher } from '../application/parked-stand.publisher';
 import type { FlightStatus } from '../domain/flight-status';
 import boarding from '../infrastructure/gsx/fixtures/services-boarding.json';
 import { readServices } from '../infrastructure/gsx/services.reader';
@@ -1315,6 +1316,85 @@ describe('sharing the turnaround services with the API', () => {
         line.includes(`${TURNAROUND_SERVICE} failed with 422`),
       ),
     ).toBe(true);
+  });
+});
+
+describe('sharing the stand GSX has the aircraft parked at with the API', () => {
+  const PARKED_STAND = `/api/v1/flight/${FLIGHT_ID}/parked-stand`;
+
+  let api: StubService;
+
+  beforeEach(async () => {
+    api = new StubService({
+      'POST /api/v1/auth/device': () => ({
+        status: 201,
+        body: deviceAuthorization(api.baseUrl),
+      }),
+      'POST /api/v1/auth/device/token': () => ({
+        status: 200,
+        body: { accessToken: 'access-1', refreshToken: 'refresh-1' },
+      }),
+      [`PUT ${PARKED_STAND}`]: () => ({ status: 204 }),
+    });
+
+    await api.start();
+  });
+
+  afterEach(async () => {
+    await api.stop();
+  });
+
+  it('puts the stand, the properties of its gate and the aircraft position on the flight, in the shape the API takes', async () => {
+    const flightTracker = new FlightTrackerClient(
+      api.baseUrl,
+      new InMemoryTokenStore(),
+    );
+    await signIn(flightTracker);
+
+    const clock = { now: Date.parse('2026-12-09T21:57:04.953Z') };
+    const publisher = new ParkedStandPublisher(
+      flightTracker,
+      new Logger('warn', null, 'test', () => undefined),
+      () => clock.now,
+    );
+    publisher.setFlight({ id: FLIGHT_ID, status: 'checked_in' });
+    publisher.setSettings({
+      integrationEnabled: true,
+      autoBoardingEnabled: false,
+      autoDeboardingEnabled: false,
+    });
+    publisher.setParking({
+      airport: 'EGLL',
+      parking: 'Terminal 5C (551-596)|Stand 564',
+      parked: true,
+      gateProperties: ['Gate Heavy', 'jetway', 'max wingspan 82m'],
+    });
+    clock.now += 2_000;
+    publisher.setSample({
+      sampledAt: new Date(clock.now),
+      latitude: 51.4703,
+      longitude: -0.4882,
+      altitude: 80,
+      groundSpeed: 0,
+      track: 180,
+      verticalRate: 0,
+      isOnGround: true,
+      transponderCodeBcd: 0x2000,
+      aircraftIdentifier: 'ASXGS',
+    });
+    await publisher.evaluate();
+
+    const requests = api.requestsTo(PARKED_STAND);
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.method).toBe('PUT');
+    expect(requests[0]?.authorization).toBe('Bearer access-1');
+    expect(JSON.parse(requests[0]?.body ?? '')).toEqual({
+      airport: 'EGLL',
+      parking: 'Terminal 5C (551-596)|Stand 564',
+      gateProperties: ['Gate Heavy', 'jetway', 'max wingspan 82m'],
+      position: { latitude: 51.4703, longitude: -0.4882 },
+    });
   });
 });
 
