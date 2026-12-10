@@ -596,6 +596,44 @@ describe('GsxClient, logging', () => {
     );
   });
 
+  it('leaves what it does not keep out of the log', async () => {
+    const lines: string[] = [];
+    const driven = drive(
+      [
+        (socket) => {
+          handshake(socket);
+          socket.push({
+            v: 1,
+            type: 'snapshot',
+            parking: 'A1',
+            statusHtml: '<div>boarding</div>',
+            commandIconsSvg: ['<svg></svg>'],
+          });
+          socket.push({
+            v: 1,
+            type: 'patch',
+            path: '/statusHtml',
+            value: '<div>boarding 2/180</div>',
+          });
+          socket.push({
+            v: 1,
+            type: 'patch',
+            path: '/handlerData',
+            value: { aircraft: {} },
+          });
+        },
+      ],
+      recordingLogger(lines),
+    );
+
+    await driven.run();
+
+    expect(lines).toContain(
+      'GSX snapshot: {"v":1,"type":"snapshot","parking":"A1"}',
+    );
+    expect(lines.filter((line) => line.startsWith('GSX patch'))).toEqual([]);
+  });
+
   it('cuts a frame too long for the log', async () => {
     const lines: string[] = [];
     const driven = drive(

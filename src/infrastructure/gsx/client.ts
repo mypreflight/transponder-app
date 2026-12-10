@@ -9,7 +9,7 @@ import {
 import { type DecodedFrame, decode } from './frames';
 import { subscribeRequest, SUBSCRIBE_ID } from './probe';
 import { readServices } from './services.reader';
-import { GsxState } from './state';
+import { DISCARDED_KEYS, GsxState } from './state';
 
 export const REQUIRED_CAPABILITY = 'services';
 
@@ -240,10 +240,16 @@ export class GsxClient {
 
         return;
       case 'snapshot':
-        this.logger.debug(`GSX snapshot: ${clipped(frame.raw)}`);
+        this.logger.debug(
+          `GSX snapshot: ${clipped(JSON.stringify(withoutDiscarded(frame.value)))}`,
+        );
 
         return;
       case 'patch':
+        if (DISCARDED_KEYS.includes(decoded.key)) {
+          return;
+        }
+
         this.logger.debug(`GSX patch ${decoded.key}: ${clipped(frame.raw)}`);
 
         return;
@@ -308,6 +314,16 @@ function textsOf(value: unknown): string[] {
 
     return text === null ? [] : [text];
   });
+}
+
+function withoutDiscarded(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return value;
+  }
+
+  return Object.fromEntries(
+    Object.entries(value).filter(([key]) => !DISCARDED_KEYS.includes(key)),
+  );
 }
 
 function clipped(raw: string): string {
