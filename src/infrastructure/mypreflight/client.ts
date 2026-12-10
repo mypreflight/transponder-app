@@ -5,6 +5,7 @@ import type {
 } from '../../application/ports/device-sign-in';
 import type { FlightLifecycle } from '../../application/ports/flight-lifecycle';
 import type { GroundHandlingReporter } from '../../application/ports/ground-handling';
+import type { ParkedStandReporter } from '../../application/ports/parked-stand';
 import type {
   Presence,
   PresenceSource,
@@ -22,6 +23,7 @@ import type { TurnaroundServiceReporter } from '../../application/ports/turnarou
 import { type FlightStatus, toFlightStatus } from '../../domain/flight-status';
 import type { GroundHandlingReport } from '../../domain/ground-handling';
 import type { GsxSettings } from '../../domain/gsx-automation';
+import type { ParkedStandReport } from '../../domain/parked-stand';
 import type { TurnaroundServiceReport } from '../../domain/turnaround-services';
 import { isTransponderToken } from './session-token';
 import type { StoredSession, TokenStore } from './token-store';
@@ -87,6 +89,7 @@ export class FlightTrackerClient
     GroundHandlingReporter,
     TransponderStatusReporter,
     TurnaroundServiceReporter,
+    ParkedStandReporter,
     DeviceSignIn
 {
   private accessToken: string | null = null;
@@ -393,6 +396,13 @@ export class FlightTrackerClient
       `/api/v1/flight/${flightId}/turnaround-service`,
       report,
     );
+  }
+
+  reportParkedStand(
+    flightId: string,
+    report: ParkedStandReport,
+  ): Promise<void> {
+    return this.send('PUT', `/api/v1/flight/${flightId}/parked-stand`, report);
   }
 
   reportTransponderStatus(

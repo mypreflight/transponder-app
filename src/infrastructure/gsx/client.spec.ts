@@ -4,6 +4,7 @@ import {
   FAST_RETRY_MS,
   GsxClient,
   MAX_LOGGED_FRAME,
+  type GsxParking,
   type GsxStand,
   type GsxStatus,
   STEADY_RETRY_MS,
@@ -13,6 +14,7 @@ import type {
   GsxSocketEvent,
   GsxSocketEventType,
 } from './connection';
+import parkedAtGate from './fixtures/parked-at-gate.json';
 import boarding from './fixtures/services-boarding.json';
 import { SUBSCRIBE_ID } from './probe';
 
@@ -95,6 +97,7 @@ function drive(scripts: Script[], logger?: Logger) {
   const statuses: GsxStatus[] = [];
   const services: GroundService[][] = [];
   const stands: GsxStand[] = [];
+  const parkings: GsxParking[] = [];
   const sockets: FakeGsx[] = [];
 
   const client = new GsxClient(
@@ -132,6 +135,7 @@ function drive(scripts: Script[], logger?: Logger) {
       onStatus: (status) => statuses.push(status),
       onServices: (published) => services.push(published),
       onStand: (stand) => stands.push(stand),
+      onParking: (parking) => parkings.push(parking),
     },
   );
 
@@ -140,6 +144,7 @@ function drive(scripts: Script[], logger?: Logger) {
     statuses,
     services,
     stands,
+    parkings,
     sockets,
     run: () => client.run(controller.signal),
   };
@@ -305,6 +310,103 @@ describe('GsxClient, losing GSX', () => {
     expect(driven.statuses).toEqual(['connected', 'searching']);
     expect(driven.services.at(-1)).toEqual([]);
     expect(driven.stands.at(-1)).toEqual({ airport: null, parking: null });
+  });
+
+  it('reads where GSX has the aircraft parked, with what it says about the gate', async () => {
+    const driven = drive([
+      (socket) => {
+        handshake(socket);
+        socket.push({ v: 1, type: 'snapshot' });
+
+        for (const frame of parkedAtGate.slice(0, 4)) {
+          socket.push(frame);
+        }
+      },
+    ]);
+
+    await driven.run();
+
+    expect(driven.parkings.at(-2)).toEqual({
+      airport: 'EHAM',
+      parking: 'E-Pier => Heavy | Gate E7',
+      parked: true,
+      gateProperties: [
+        'Gate Heavy',
+        'SafeDockTS24Screen',
+        'jetway',
+        'underground fuel',
+        'no bus',
+        'max wingspan 66m',
+        'airlines CAL, CES, CPA, CSN +7',
+      ],
+    });
+  });
+
+  it('reports a new stand before the properties of its gate, which GSX sends next', async () => {
+    const driven = drive([
+      (socket) => {
+        handshake(socket);
+        socket.push({ v: 1, type: 'snapshot' });
+
+        for (const frame of parkedAtGate) {
+          socket.push(frame);
+        }
+      },
+    ]);
+
+    await driven.run();
+
+    const [stand, gate] = driven.parkings.slice(-3, -1);
+
+    expect(stand?.parking).toBe('E-Pier => Heavy | Gate E5');
+    expect(stand?.gateProperties).toContain('max wingspan 66m');
+    expect(gate?.gateProperties).toContain('max wingspan 62m');
+  });
+
+  it('does not take an aircraft GSX only has on the ground for a parked one', async () => {
+    const driven = drive([
+      (socket) => {
+        handshake(socket);
+        socket.push({ v: 1, type: 'snapshot' });
+
+        for (const frame of parkedAtGate.slice(0, 4)) {
+          socket.push(frame);
+        }
+
+        socket.push({ v: 1, type: 'patch', path: '/state', value: 8 });
+      },
+    ]);
+
+    await driven.run();
+
+    expect(driven.parkings.at(-2)).toMatchObject({
+      parking: 'E-Pier => Heavy | Gate E7',
+      parked: false,
+    });
+  });
+
+  it('forgets the parking when the socket drops', async () => {
+    const driven = drive([
+      (socket) => {
+        handshake(socket);
+        socket.push({ v: 1, type: 'snapshot' });
+
+        for (const frame of parkedAtGate.slice(0, 4)) {
+          socket.push(frame);
+        }
+
+        socket.close();
+      },
+    ]);
+
+    await driven.run();
+
+    expect(driven.parkings.at(-1)).toEqual({
+      airport: null,
+      parking: null,
+      parked: false,
+      gateProperties: [],
+    });
   });
 
   it('retries quickly after a live session drops, which is what an engine restart looks like', async () => {
