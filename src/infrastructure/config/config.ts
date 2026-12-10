@@ -12,12 +12,19 @@ export type GsxEndpoint = {
   port: number;
 };
 
+export type LocalFeedEndpoint = {
+  enabled: boolean;
+  port: number;
+  origins: string[];
+};
+
 export type Config = {
   apiBaseUrl: string;
   adsbBaseUrl: string;
   discordApplicationId: string;
   simConnectRemote: SimConnectRemote | null;
   gsx: GsxEndpoint;
+  localFeed: LocalFeedEndpoint;
   desktopShortcut: boolean;
   presencePollIntervalMs: number;
   currentFlightPollIntervalMs: number;
@@ -36,6 +43,8 @@ export const BUILT_IN = {
   discordApplicationId: '1536756124894629970',
   gsxHost: GSX_HOST,
   gsxPort: GSX_PORT,
+  localFeedPort: 47744,
+  webOrigin: 'https://app.mypreflight.io',
 };
 
 const OFF = ['false', '0', 'off', 'no'];
@@ -68,6 +77,7 @@ export function loadConfig(
     ),
     simConnectRemote: simConnectRemote(env),
     gsx: gsxEndpoint(env),
+    localFeed: localFeedEndpoint(env),
     desktopShortcut: flag(env.DESKTOP_SHORTCUT, true),
     presencePollIntervalMs: number(
       env.PRESENCE_POLL_INTERVAL_MS,
@@ -107,6 +117,27 @@ function gsxEndpoint(env: NodeJS.ProcessEnv): GsxEndpoint {
     host: text(env.GSX_HOST, BUILT_IN.gsxHost),
     port: number(env.GSX_PORT, BUILT_IN.gsxPort),
   };
+}
+
+function localFeedEndpoint(env: NodeJS.ProcessEnv): LocalFeedEndpoint {
+  const extra = (env.LOCAL_FEED_ORIGINS ?? '')
+    .split(',')
+    .map((origin) => trimTrailingSlash(origin.trim()))
+    .filter((origin) => origin !== '');
+
+  return {
+    enabled: flag(env.LOCAL_FEED_ENABLED, true),
+    port: port(env.LOCAL_FEED_PORT, BUILT_IN.localFeedPort),
+    origins: [...new Set([BUILT_IN.webOrigin, ...extra])],
+  };
+}
+
+function port(value: string | undefined, fallback: number): number {
+  const parsed = number(value, fallback);
+
+  return Number.isInteger(parsed) && parsed >= 1024 && parsed <= 65535
+    ? parsed
+    : fallback;
 }
 
 function flag(value: string | undefined, fallback: boolean): boolean {

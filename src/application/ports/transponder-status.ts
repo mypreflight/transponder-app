@@ -7,6 +7,7 @@ export type GsxLink = GroundHandlingStatus | 'off';
 export type TransponderStatusReport = {
   simulator: SimulatorLink;
   gsx: GsxLink;
+  localFeedPort?: number;
 };
 
 export interface TransponderStatusReporter {
