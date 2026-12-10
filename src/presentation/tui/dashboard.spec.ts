@@ -1,6 +1,6 @@
 import { StatusRegistry } from '../../application/status';
 import type { PromptInput } from './prompt';
-import { Dashboard, type DashboardHandlers } from './dashboard';
+import { Dashboard, type DashboardHandlers, KEY_REPEAT_MS } from './dashboard';
 import { Screen } from './screen';
 
 const CANCEL = '\u0003';
@@ -74,21 +74,26 @@ function dashboard(): {
   input: FakeInput;
   status: StatusRegistry;
   view: Dashboard;
+  clock: { now: number };
 } {
   const out = new FakeOutput();
   const input = new FakeInput();
   const status = new StatusRegistry();
+  const clock = { now: 1_000 };
 
   return {
     out,
     input,
     status,
+    clock,
     view: new Dashboard(
       new Screen(out),
       status,
       '0.3.0',
       () => ({ columns: 80, rows: null }),
       input,
+      'rich',
+      () => clock.now,
     ),
   };
 }
@@ -387,13 +392,14 @@ describe('Dashboard', () => {
   });
 
   it('starts debug mode and opens the log on d, then stops it and closes the log', () => {
-    const { out, input, status, view } = dashboard();
+    const { out, input, status, view, clock } = dashboard();
     view.start(handlers({ onDebug: () => toggleDebug(status) }));
     view.append('20:14:22 WARN  something happened');
 
     input.press('d');
     const shown = out.all;
     out.written = [];
+    clock.now += KEY_REPEAT_MS;
     input.press('d');
     const hidden = out.all;
     view.stop();
@@ -402,6 +408,62 @@ describe('Dashboard', () => {
     expect(shown).toContain('log-09-12-2026-LH433.txt');
     expect(hidden).not.toContain('something happened');
     expect(status.snapshot().debugLog).toBeNull();
+  });
+
+  it('takes a key held down as one press, so debug mode does not flap', () => {
+    const { input, status, view, clock } = dashboard();
+    let presses = 0;
+    view.start(
+      handlers({
+        onDebug: () => {
+          presses += 1;
+          toggleDebug(status);
+        },
+      }),
+    );
+
+    input.press('d');
+    clock.now += 500;
+
+    for (let repeat = 0; repeat < 250; repeat += 1) {
+      input.press('d');
+      clock.now += 33;
+    }
+
+    view.stop();
+
+    expect(presses).toBe(1);
+    expect(status.snapshot().debugLog).not.toBeNull();
+  });
+
+  it('takes the key again once it is let go and pressed anew', () => {
+    const { input, view, clock } = dashboard();
+    let presses = 0;
+    view.start(handlers({ onDebug: () => (presses += 1) }));
+
+    input.press('d');
+    clock.now += KEY_REPEAT_MS;
+    input.press('d');
+    clock.now += 100;
+    input.press('r');
+    clock.now += 100;
+    input.press('d');
+    view.stop();
+
+    expect(presses).toBe(3);
+  });
+
+  it('keeps a letter typed twice in the callsign', () => {
+    const { input, view } = dashboard();
+    const typed: (string | null)[] = [];
+    view.start(handlers({ onCallsign: (value) => typed.push(value) }));
+
+    input.press('c');
+    type(input, 'AAL11');
+    input.press('\r');
+    view.stop();
+
+    expect(typed).toEqual(['AAL11']);
   });
 
   it('accepts the debug key in upper case too', () => {

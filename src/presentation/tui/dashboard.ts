@@ -6,6 +6,7 @@ import { type FramePrompt, renderFrame, renderTitle } from './frame';
 import type { Screen } from './screen';
 
 const REFRESH_MS = 250;
+export const KEY_REPEAT_MS = 1_200;
 const LOG_CAPACITY = 200;
 const DEBUG_KEY = 'd';
 const CALLSIGN_KEY = 'c';
@@ -63,6 +64,7 @@ export class Dashboard {
   private timer: ReturnType<typeof setInterval> | null = null;
   private listener: ((chunk: string) => void) | null = null;
   private handlers: DashboardHandlers = IGNORE;
+  private lastKey: { character: string; at: number } | null = null;
 
   constructor(
     private readonly screen: Screen,
@@ -71,6 +73,7 @@ export class Dashboard {
     private readonly size: TerminalSize,
     private readonly input: PromptInput | null = null,
     private view: DashboardView = 'rich',
+    private readonly now: () => number = () => Date.now(),
   ) {}
 
   append(line: string): void {
@@ -201,10 +204,11 @@ export class Dashboard {
 
     const listener = (chunk: string): void => {
       for (const character of chunk) {
-        if (this.field === null) {
-          this.command(character);
-        } else {
+        if (this.field !== null) {
+          this.lastKey = null;
           this.edit(character);
+        } else if (!this.repeated(character)) {
+          this.command(character);
         }
       }
     };
@@ -214,6 +218,18 @@ export class Dashboard {
     this.input.resume();
     this.input.on('data', listener);
     this.listener = listener;
+  }
+
+  private repeated(character: string): boolean {
+    const at = this.now();
+    const last = this.lastKey;
+    this.lastKey = { character, at };
+
+    return (
+      last !== null &&
+      last.character === character &&
+      at - last.at < KEY_REPEAT_MS
+    );
   }
 
   private command(character: string): void {
