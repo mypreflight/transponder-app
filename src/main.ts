@@ -63,6 +63,7 @@ import {
   TransponderStatusPublisher,
   transponderStatusOf,
 } from './application/transponder-status.publisher';
+import { TurnaroundServicePublisher } from './application/turnaround-service.publisher';
 import { GsxClient } from './infrastructure/gsx/client';
 import { PresenceFeed } from './application/presence.feed';
 import {
@@ -198,6 +199,11 @@ async function bootstrap(): Promise<void> {
     () => groundFeed.services(),
     logger.child('gsx'),
   );
+  const turnaroundServices = new TurnaroundServicePublisher(
+    api,
+    () => groundFeed.services(),
+    logger.child('gsx'),
+  );
   const transponderStatus = new TransponderStatusPublisher(
     api,
     () => transponderStatusOf(status.snapshot(), config.gsx.enabled),
@@ -316,6 +322,7 @@ async function bootstrap(): Promise<void> {
       const settings = await api.getGsxSettings();
       gsxAutomation.setSettings(settings);
       groundHandling.setSettings(settings);
+      turnaroundServices.setSettings(settings);
       noteGsxSettings(
         `GSX settings from MyPreflight: ${describeGsxSettings(settings)}`,
         (line) => logger.info(line),
@@ -368,6 +375,7 @@ async function bootstrap(): Promise<void> {
         flight === null ? null : { id: flight.id, status: flight.status },
       );
       groundHandling.setFlight(flight?.id ?? null);
+      turnaroundServices.setFlight(flight?.id ?? null);
       transponderStatus.setFlight(flight?.id ?? null);
 
       if (flight !== null && config.gsx.enabled) {
@@ -376,6 +384,7 @@ async function bootstrap(): Promise<void> {
 
       await gsxAutomation.evaluate();
       void groundHandling.evaluate();
+      void turnaroundServices.evaluate();
       status.set('api', 'connected');
       status.setFault('api', null);
     } catch (error) {
@@ -392,6 +401,7 @@ async function bootstrap(): Promise<void> {
         groundFeed.setCurrentFlight(null);
         gsxAutomation.setFlight(null);
         groundHandling.setFlight(null);
+        turnaroundServices.setFlight(null);
         transponderStatus.setFlight(null);
       } else {
         status.set('api', 'disconnected');
@@ -685,6 +695,7 @@ async function bootstrap(): Promise<void> {
               groundFeed.accept(services);
               void gsxAutomation.evaluate();
               void groundHandling.evaluate();
+              void turnaroundServices.evaluate();
             },
             onStand: (stand) => groundFeed.setStand(stand),
           },
