@@ -9,6 +9,7 @@ import type {
   Presence,
   PresenceSource,
 } from '../../application/ports/presence';
+import { RequestFailedError } from '../../application/ports/request';
 import {
   NotSignedInError,
   SessionExpiredError,
@@ -17,9 +18,11 @@ import type {
   TransponderStatusReport,
   TransponderStatusReporter,
 } from '../../application/ports/transponder-status';
+import type { TurnaroundServiceReporter } from '../../application/ports/turnaround-services';
 import { type FlightStatus, toFlightStatus } from '../../domain/flight-status';
 import type { GroundHandlingReport } from '../../domain/ground-handling';
 import type { GsxSettings } from '../../domain/gsx-automation';
+import type { TurnaroundServiceReport } from '../../domain/turnaround-services';
 import { isTransponderToken } from './session-token';
 import type { StoredSession, TokenStore } from './token-store';
 
@@ -83,6 +86,7 @@ export class FlightTrackerClient
     FlightLifecycle,
     GroundHandlingReporter,
     TransponderStatusReporter,
+    TurnaroundServiceReporter,
     DeviceSignIn
 {
   private accessToken: string | null = null;
@@ -380,6 +384,17 @@ export class FlightTrackerClient
     );
   }
 
+  reportTurnaroundService(
+    flightId: string,
+    report: TurnaroundServiceReport,
+  ): Promise<void> {
+    return this.send(
+      'PUT',
+      `/api/v1/flight/${flightId}/turnaround-service`,
+      report,
+    );
+  }
+
   reportTransponderStatus(
     flightId: string,
     report: TransponderStatusReport,
@@ -412,7 +427,7 @@ export class FlightTrackerClient
     await discard(response);
 
     if (!response.ok) {
-      throw new Error(`request to ${path} failed with ${response.status}`);
+      throw new RequestFailedError(path, response.status);
     }
   }
 
@@ -420,7 +435,7 @@ export class FlightTrackerClient
     const response = await this.authorizedRequest(path);
 
     if (!response.ok) {
-      throw new Error(`request to ${path} failed with ${response.status}`);
+      throw new RequestFailedError(path, response.status);
     }
 
     return response.json();

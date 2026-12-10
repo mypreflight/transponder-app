@@ -24,6 +24,7 @@ import { GroundServicesFeed } from '../application/ground-services.feed';
 import { GsxAutomation } from '../application/gsx-automation';
 import { GroundHandlingPublisher } from '../application/ground-handling.publisher';
 import { TransponderStatusPublisher } from '../application/transponder-status.publisher';
+import { TurnaroundServicePublisher } from '../application/turnaround-service.publisher';
 import type { FlightStatus } from '../domain/flight-status';
 import boarding from '../infrastructure/gsx/fixtures/services-boarding.json';
 import { readServices } from '../infrastructure/gsx/services.reader';
@@ -1216,6 +1217,104 @@ describe('sharing the turnaround progress with the API', () => {
 
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain(`${GROUND_HANDLING} failed with 422`);
+  });
+});
+
+describe('sharing the turnaround services with the API', () => {
+  const TURNAROUND_SERVICE = `/api/v1/flight/${FLIGHT_ID}/turnaround-service`;
+
+  let api: StubService;
+  let answer: number;
+
+  beforeEach(async () => {
+    answer = 204;
+    api = new StubService({
+      'POST /api/v1/auth/device': () => ({
+        status: 201,
+        body: deviceAuthorization(api.baseUrl),
+      }),
+      'POST /api/v1/auth/device/token': () => ({
+        status: 200,
+        body: { accessToken: 'access-1', refreshToken: 'refresh-1' },
+      }),
+      [`PUT ${TURNAROUND_SERVICE}`]: () => ({ status: answer }),
+    });
+
+    await api.start();
+  });
+
+  afterEach(async () => {
+    await api.stop();
+  });
+
+  const share = async (): Promise<string[]> => {
+    const flightTracker = new FlightTrackerClient(
+      api.baseUrl,
+      new InMemoryTokenStore(),
+    );
+    await signIn(flightTracker);
+
+    const lines: string[] = [];
+    const logger = new Logger('debug', null, 'test', (line) =>
+      lines.push(line),
+    );
+    const feed = new GroundServicesFeed(new StatusRegistry(), logger);
+    const publisher = new TurnaroundServicePublisher(
+      flightTracker,
+      () => feed.services(),
+      logger,
+    );
+    publisher.setFlight(FLIGHT_ID);
+    publisher.setSettings({
+      integrationEnabled: true,
+      autoBoardingEnabled: false,
+      autoDeboardingEnabled: false,
+    });
+
+    const captured = readServices(boarding.value);
+    feed.setStatus('connected');
+    feed.accept(captured);
+    await publisher.evaluate();
+
+    feed.accept(
+      captured.map((service) =>
+        service.id === 'refueling'
+          ? { ...service, state: 'performing', operator: 'Total Energies' }
+          : service,
+      ),
+    );
+    await publisher.evaluate();
+
+    return lines;
+  };
+
+  it('puts each service change on the flight, in the shape the API takes', async () => {
+    await share();
+
+    const requests = api.requestsTo(TURNAROUND_SERVICE);
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.method).toBe('PUT');
+    expect(requests[0]?.authorization).toBe('Bearer access-1');
+    expect(JSON.parse(requests[0]?.body ?? '')).toEqual({
+      service: 'refueling',
+      state: 'performing',
+      operator: 'Total Energies',
+    });
+  });
+
+  it('leaves a change the API refuses without a warning or another try', async () => {
+    answer = 422;
+
+    const lines = await share();
+
+    expect(api.requestsTo(TURNAROUND_SERVICE)).toHaveLength(1);
+    expect(lines.filter((line) => line.includes('WARN'))).toEqual([]);
+    expect(
+      lines.some((line) =>
+        line.includes(`${TURNAROUND_SERVICE} failed with 422`),
+      ),
+    ).toBe(true);
   });
 });
 
