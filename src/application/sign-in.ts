@@ -10,11 +10,7 @@ import type { Logger } from './ports/logger';
 import { type Prompt, PromptCancelledError } from './ports/prompt';
 
 export type SignInOutcome =
-  | 'signed-in'
-  | 'declined'
-  | 'expired'
-  | 'cancelled'
-  | 'unavailable';
+  'signed-in' | 'declined' | 'expired' | 'cancelled' | 'unavailable';
 
 export type SignInLogger = Pick<Logger, 'debug' | 'info' | 'error'>;
 
