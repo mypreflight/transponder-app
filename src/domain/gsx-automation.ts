@@ -12,9 +12,7 @@ export type GsxSettings = {
 };
 
 export type GsxStep =
-  | 'start-boarding'
-  | 'start-offboarding'
-  | 'finish-offboarding';
+  'start-boarding' | 'start-offboarding' | 'finish-offboarding';
 
 export const GSX_AUTOMATION_OFF: GsxSettings = {
   integrationEnabled: false,

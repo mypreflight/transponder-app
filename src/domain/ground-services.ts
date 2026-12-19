@@ -13,11 +13,7 @@ export type ServiceId =
   | 'cleaning';
 
 export type ServiceState =
-  | 'requestable'
-  | 'requested'
-  | 'performing'
-  | 'completed'
-  | 'bypassed';
+  'requestable' | 'requested' | 'performing' | 'completed' | 'bypassed';
 
 export type PassengerProgress = {
   done: number;

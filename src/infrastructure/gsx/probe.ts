@@ -34,10 +34,7 @@ export const TYPE_PROBES: TypeProbe[] = [
 ];
 
 export type ProbeAnswer =
-  | 'accepted'
-  | 'recognised'
-  | 'unknown-type'
-  | 'no-reply';
+  'accepted' | 'recognised' | 'unknown-type' | 'no-reply';
 
 export type ProbeOutcome = {
   type: string;
