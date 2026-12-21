@@ -1,5 +1,6 @@
 import {
   CHUNK_MAX_SAMPLES,
+  CHUNK_MAX_TOUCHDOWNS,
   fromSimBank,
   fromSimHeading,
   fromSimPitch,
@@ -71,6 +72,16 @@ describe('the recording window', () => {
     expect(isRecorded(sample({ onRunway: false }))).toBe(false);
     expect(isRecorded(airborne(START, 4_999))).toBe(true);
     expect(isRecorded(airborne(START, 5_000))).toBe(false);
+  });
+
+  it('records a takeoff or landing roll the scenery does not mark as a runway', () => {
+    const rolling = sample({ onRunway: false, groundSpeed: 120 });
+
+    expect(isRecorded(rolling)).toBe(true);
+    expect(recordingIntervalMs(rolling)).toBe(100);
+    expect(isRecorded(sample({ onRunway: false, groundSpeed: 25 }))).toBe(
+      false,
+    );
   });
 
   it('records ten times a second below 200 ft and on the runway above 40 kt, once a second otherwise', () => {
@@ -228,6 +239,36 @@ describe('ProfileRecorder', () => {
     expect(recorder.flush()[0]?.touchdowns).toEqual([
       { ...LANDED, offsetMs: 1_234 },
     ]);
+  });
+
+  it(`keeps at most ${CHUNK_MAX_TOUCHDOWNS} touchdowns in a chunk, the first ones`, () => {
+    const recorder = new ProfileRecorder();
+
+    recorder.noteConditions(conditions(START, { ...LANDED, latitude: 0 }));
+    recorder.accept(airborne(START, 20));
+
+    for (let index = 1; index <= CHUNK_MAX_TOUCHDOWNS + 5; index += 1) {
+      recorder.noteConditions(
+        conditions(START + index, { ...LANDED, latitude: index / 1_000 }),
+      );
+    }
+
+    const touchdowns = recorder.flush()[0]?.touchdowns ?? [];
+
+    expect(touchdowns).toHaveLength(CHUNK_MAX_TOUCHDOWNS);
+    expect(touchdowns[0]?.offsetMs).toBe(1);
+  });
+
+  it('leaves out a touchdown whose position is off the earth', () => {
+    const recorder = new ProfileRecorder();
+
+    recorder.noteConditions(conditions(START, { ...LANDED, latitude: 0 }));
+    recorder.accept(airborne(START, 20));
+    recorder.noteConditions(
+      conditions(START + 100, { ...LANDED, latitude: 0.709 * 180 }),
+    );
+
+    expect(recorder.flush()[0]?.touchdowns).toEqual([]);
   });
 
   it('ignores a touchdown seen while nothing is being recorded', () => {

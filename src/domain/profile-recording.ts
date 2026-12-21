@@ -5,6 +5,8 @@ export const FAST_INTERVAL_MS = 100;
 export const SLOW_INTERVAL_MS = 1_000;
 export const CHUNK_SPAN_MS = 30_000;
 export const CHUNK_MAX_SAMPLES = 300;
+export const CHUNK_MAX_TOUCHDOWNS = 20;
+const CHUNK_MAX_OFFSET_MS = 600_000;
 
 export type ProfileSample = {
   sampledAt: number;
@@ -79,16 +81,21 @@ type Row = {
 
 type SeenTouchdown = TouchdownReading & { seenAt: number };
 
+function isRolling(sample: ProfileSample): boolean {
+  return sample.onGround && sample.groundSpeed > FAST_ABOVE_KT;
+}
+
 export function isRecorded(sample: ProfileSample): boolean {
   return (
     sample.onRunway ||
+    isRolling(sample) ||
     (!sample.onGround && sample.height < RECORDING_CEILING_FT)
   );
 }
 
 export function recordingIntervalMs(sample: ProfileSample): number {
   const low = !sample.onGround && sample.height < FAST_BELOW_FT;
-  const rolling = sample.onRunway && sample.groundSpeed > FAST_ABOVE_KT;
+  const rolling = isRolling(sample);
 
   return low || rolling ? FAST_INTERVAL_MS : SLOW_INTERVAL_MS;
 }
@@ -117,6 +124,12 @@ function round(value: number, decimals: number): number {
   const factor = 10 ** decimals;
 
   return Math.round(value * factor) / factor;
+}
+
+function isOnEarth(touchdown: TouchdownReading): boolean {
+  return (
+    Math.abs(touchdown.latitude) <= 90 && Math.abs(touchdown.longitude) <= 180
+  );
 }
 
 function sameTouchdown(
@@ -171,7 +184,11 @@ export class ProfileRecorder {
       return;
     }
 
-    if (this.rows.length > 0) {
+    if (
+      this.rows.length > 0 &&
+      this.touchdowns.length < CHUNK_MAX_TOUCHDOWNS &&
+      isOnEarth(conditions.touchdown)
+    ) {
       this.touchdowns.push({
         ...conditions.touchdown,
         seenAt: conditions.readAt,
@@ -244,7 +261,10 @@ function toChunk(rows: Row[], touchdowns: SeenTouchdown[]): ProfileChunk {
         : {}),
     },
     touchdowns: touchdowns.map((touchdown) => ({
-      offsetMs: Math.max(0, Math.round(touchdown.seenAt - startedAt)),
+      offsetMs: Math.min(
+        CHUNK_MAX_OFFSET_MS,
+        Math.max(0, Math.round(touchdown.seenAt - startedAt)),
+      ),
       verticalSpeed: round(touchdown.verticalSpeed, 1),
       pitch: round(touchdown.pitch, 2),
       bank: round(touchdown.bank, 2),

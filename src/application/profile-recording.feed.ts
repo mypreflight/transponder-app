@@ -158,7 +158,7 @@ export class ProfileRecordingFeed {
 
       try {
         await this.reporter.reportProfileChunk(next.flightId, next.report);
-        this.queue.shift();
+        this.forget(next);
         this.logger.debug(
           `sent ${next.report.samples.offsetMs.length} profile samples from ${next.report.startedAt}`,
         );
@@ -167,8 +167,10 @@ export class ProfileRecordingFeed {
         this.noteRecovered();
       } catch (error) {
         if (isRefusal(error)) {
-          this.queue.shift();
-          this.dropped += 1;
+          if (this.forget(next)) {
+            this.dropped += 1;
+          }
+
           this.noteFailure(
             `MyPreflight refused a profile chunk, so it was dropped: ${describeError(error)}`,
           );
@@ -185,6 +187,16 @@ export class ProfileRecordingFeed {
         return;
       }
     }
+  }
+
+  private forget(sent: Queued): boolean {
+    if (this.queue[0] !== sent) {
+      return false;
+    }
+
+    this.queue.shift();
+
+    return true;
   }
 
   private noteFailure(message: string): void {

@@ -45,10 +45,17 @@ function setup() {
   const clock = { now: START };
   const reporter = {
     failures: [] as Error[],
+    hold: null as Promise<void> | null,
     async reportProfileChunk(
       flightId: string,
       report: ProfileChunkReport,
     ): Promise<void> {
+      if (this.hold !== null) {
+        const hold = this.hold;
+        this.hold = null;
+        await hold;
+      }
+
       const failure = this.failures.shift();
 
       if (failure !== undefined) {
@@ -198,6 +205,34 @@ describe('ProfileRecordingFeed', () => {
 
     expect(feed.queuedCount).toBe(QUEUE_CAPACITY);
     expect(feed.droppedCount).toBe(1);
+  });
+
+  it('never forgets a chunk it has not sent when the queue overflows during a send', async () => {
+    const { feed, reporter, sent } = setup();
+    let release = (): void => undefined;
+    reporter.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    recording(feed);
+    feed.accept(onRunway(START));
+    feed.setTransmitting(false);
+    const sending = feed.drain();
+    feed.setTransmitting(true);
+
+    for (let index = 1; index <= QUEUE_CAPACITY; index += 1) {
+      feed.accept(onRunway(START + index * 10_000));
+      feed.setTransmitting(false);
+      feed.setTransmitting(true);
+    }
+
+    release();
+    await sending;
+
+    const startedAt = sent.map((entry) => entry.report.startedAt);
+
+    expect(new Set(startedAt).size).toBe(startedAt.length);
+    expect(sent).toHaveLength(QUEUE_CAPACITY + 1);
   });
 
   it('names the simulator the way the API accepts it', async () => {
