@@ -7,6 +7,10 @@ import type { FlightLifecycle } from '../../application/ports/flight-lifecycle';
 import type { GroundHandlingReporter } from '../../application/ports/ground-handling';
 import type { ParkedStandReporter } from '../../application/ports/parked-stand';
 import type {
+  ProfileChunkReport,
+  ProfileRecordingReporter,
+} from '../../application/ports/profile-recording';
+import type {
   Presence,
   PresenceSource,
 } from '../../application/ports/presence';
@@ -73,6 +77,7 @@ const SIGN_IN_TIMEOUT_MS = 10_000;
 const SIGN_OUT_TIMEOUT_MS = 5_000;
 
 const TRANSPONDER_STATUS_TIMEOUT_MS = 10_000;
+const PROFILE_CHUNK_TIMEOUT_MS = 20_000;
 
 const MAX_DEVICE_NAME = 64;
 
@@ -90,6 +95,7 @@ export class FlightTrackerClient
     TransponderStatusReporter,
     TurnaroundServiceReporter,
     ParkedStandReporter,
+    ProfileRecordingReporter,
     DeviceSignIn
 {
   private accessToken: string | null = null;
@@ -403,6 +409,18 @@ export class FlightTrackerClient
     report: ParkedStandReport,
   ): Promise<void> {
     return this.send('PUT', `/api/v1/flight/${flightId}/parked-stand`, report);
+  }
+
+  reportProfileChunk(
+    flightId: string,
+    report: ProfileChunkReport,
+  ): Promise<void> {
+    return this.send(
+      'POST',
+      `/api/v1/flight/${flightId}/profile-recording`,
+      report,
+      AbortSignal.timeout(PROFILE_CHUNK_TIMEOUT_MS),
+    );
   }
 
   reportTransponderStatus(

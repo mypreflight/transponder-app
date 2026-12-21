@@ -10,6 +10,9 @@ import {
 const handlers = {
   onSample: () => undefined,
   onAircraftIdentifier: () => undefined,
+  onProfileSample: () => undefined,
+  onSimConditions: () => undefined,
+  onReadingUnavailable: () => undefined,
   onClosed: () => undefined,
 };
 
