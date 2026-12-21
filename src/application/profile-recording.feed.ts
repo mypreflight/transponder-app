@@ -9,13 +9,17 @@ import type {
   ProfileChunkReport,
   ProfileRecordingReporter,
 } from './ports/profile-recording';
-import { isRefusal } from './ports/request';
+import { isRefusal, RequestFailedError } from './ports/request';
 import { describeError } from './supervisor';
 
 export const QUEUE_CAPACITY = 40;
 export const INITIAL_RETRY_DELAY_MS = 1_000;
 export const MAX_RETRY_DELAY_MS = 30_000;
 export const MAX_SIMULATOR_NAME = 64;
+
+function isSessionRefused(error: unknown): boolean {
+  return error instanceof RequestFailedError && error.status === 401;
+}
 
 type Queued = {
   flightId: string;
@@ -166,7 +170,7 @@ export class ProfileRecordingFeed {
         this.retryNotBefore = 0;
         this.noteRecovered();
       } catch (error) {
-        if (isRefusal(error)) {
+        if (isRefusal(error) && !isSessionRefused(error)) {
           if (this.forget(next)) {
             this.dropped += 1;
           }

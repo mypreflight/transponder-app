@@ -170,6 +170,24 @@ describe('ProfileRecordingFeed', () => {
     expect(warnings).toHaveLength(1);
   });
 
+  it('keeps a chunk while MyPreflight refuses the session, since signing in again fixes that', async () => {
+    const { feed, reporter, sent, clock } = setup();
+
+    recording(feed);
+    feed.accept(onRunway(START));
+    feed.setTransmitting(false);
+    reporter.failures.push(new RequestFailedError('/profile-recording', 401));
+    await feed.drain();
+
+    expect(feed.queuedCount).toBe(1);
+    expect(feed.droppedCount).toBe(0);
+
+    clock.now += INITIAL_RETRY_DELAY_MS;
+    await feed.drain();
+
+    expect(sent).toHaveLength(1);
+  });
+
   it('keeps a chunk it could not send and tries it again later, in order', async () => {
     const { feed, reporter, sent, clock } = setup();
 
