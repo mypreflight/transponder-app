@@ -6,8 +6,10 @@ import {
   SimConnectDataType,
   SimConnectPeriod,
   type SimConnectConnection,
+  type RecvException,
   type RecvSimObjectData,
 } from 'node-simconnect';
+import { FrameReadings, type FrameReadingHandlers } from './frame-readings';
 import type { SimSample } from '../../domain/sim-sample';
 
 const DEFINITION_ID = 1;
@@ -30,7 +32,7 @@ const VARIABLES: VariableSpec[] = [
 const AIRCRAFT_IDENTIFIER_DEFINITION_ID = 2;
 const AIRCRAFT_IDENTIFIER_REQUEST_ID = 2;
 
-export type SimSourceHandlers = {
+export type SimSourceHandlers = FrameReadingHandlers & {
   onSample: (sample: SimSample) => void;
   onAircraftIdentifier: (identifier: string) => void;
   onClosed: () => void;
@@ -116,7 +118,19 @@ export class SimconnectSource {
       SimConnectPeriod.SECOND,
     );
 
+    const frameReadings = new FrameReadings(handle, handlers);
+
+    handle.on('exception', (recv: RecvException) => {
+      frameReadings.noteException(recv.sendId, recv.index, recv.exceptionName);
+    });
+
     handle.on('simObjectData', (recv: RecvSimObjectData) => {
+      if (frameReadings.handlesRequest(recv.requestID)) {
+        frameReadings.read(recv.requestID, recv.data);
+
+        return;
+      }
+
       if (recv.requestID === AIRCRAFT_IDENTIFIER_REQUEST_ID) {
         const identifier = recv.data.readString32().trim();
 

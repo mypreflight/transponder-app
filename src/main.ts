@@ -65,6 +65,8 @@ import {
 } from './application/transponder-status.publisher';
 import { TurnaroundServicePublisher } from './application/turnaround-service.publisher';
 import { ParkedStandPublisher } from './application/parked-stand.publisher';
+import { ProfileRecordingFeed } from './application/profile-recording.feed';
+import { ProfileRecorder } from './domain/profile-recording';
 import { localFeedOf } from './domain/local-feed';
 import { LocalFeedServer } from './presentation/local-feed/server';
 import { GsxClient } from './infrastructure/gsx/client';
@@ -208,6 +210,12 @@ async function bootstrap(): Promise<void> {
     logger.child('gsx'),
   );
   const parkedStand = new ParkedStandPublisher(api, logger.child('gsx'));
+  const profileRecording = new ProfileRecordingFeed(
+    api,
+    new ProfileRecorder(),
+    version(),
+    logger.child('profile'),
+  );
   let currentFlightId: string | null = null;
   const localFeed =
     config.gsx.enabled && config.localFeed.enabled
@@ -282,6 +290,7 @@ async function bootstrap(): Promise<void> {
       `flight is ${phase}: the transponder switches itself to ${transmit ? 'MODE C' : 'standby'}`,
     );
     positionFeed.setTransmitting(transmit);
+    profileRecording.setTransmitting(transmit);
   };
 
   let callsignOverride: string | null = null;
@@ -406,6 +415,7 @@ async function bootstrap(): Promise<void> {
         flight === null ? null : { id: flight.id, status: flight.status },
       );
       transponderStatus.setFlight(flight?.id ?? null);
+      profileRecording.setFlight(flight?.id ?? null);
 
       if (flight !== null && config.gsx.enabled) {
         await refreshGsxSettings();
@@ -415,6 +425,7 @@ async function bootstrap(): Promise<void> {
       void groundHandling.evaluate();
       void turnaroundServices.evaluate();
       void parkedStand.evaluate();
+      void profileRecording.drain();
       status.set('api', 'connected');
       status.setFault('api', null);
     } catch (error) {
@@ -435,6 +446,7 @@ async function bootstrap(): Promise<void> {
         turnaroundServices.setFlight(null);
         parkedStand.setFlight(null);
         transponderStatus.setFlight(null);
+        profileRecording.setFlight(null);
       } else {
         status.set('api', 'disconnected');
         status.setFault('api', describeError(error));
@@ -551,6 +563,7 @@ async function bootstrap(): Promise<void> {
 
   const toggleTransmitting = (): void => {
     positionFeed.setTransmitting(!positionFeed.isTransmitting);
+    profileRecording.setTransmitting(positionFeed.isTransmitting);
   };
 
   let refreshing = false;
@@ -672,10 +685,21 @@ async function bootstrap(): Promise<void> {
             },
             onAircraftIdentifier: (identifier) =>
               status.setAircraftIdentifier(identifier),
+            onProfileSample: (sample) => {
+              profileRecording.accept(sample);
+              void profileRecording.drain();
+            },
+            onSimConditions: (conditions) =>
+              profileRecording.noteConditions(conditions),
+            onReadingUnavailable: (reading, reason) =>
+              logger.warn(
+                `${reading} is not recorded on this simulator: ${reason}`,
+              ),
             onClosed: () => resolve(),
           })
           .then(
             ({ application, protocol }) => {
+              profileRecording.setSimulator(application);
               status.set('simulator', 'connected');
               status.setFault('simulator', null);
               logger.info(
@@ -700,6 +724,7 @@ async function bootstrap(): Promise<void> {
       });
 
       await closed;
+      profileRecording.setSimulator(null);
       status.set('simulator', 'disconnected');
 
       if (!signal.aborted) {
