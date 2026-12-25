@@ -1,1 +1,12 @@
-* @oskarbarcz
+# By default, the developers team reviews every change
+*                    @mypreflight/developers
+
+# Files and directories required to be reviewed by the admins
+/.github/            @mypreflight/admins
+/.env.example        @mypreflight/admins
+/.gitignore          @mypreflight/admins
+/.nvmrc              @mypreflight/admins
+/biome.json          @mypreflight/admins
+/jest.config.js      @mypreflight/admins
+/tsconfig.build.json @mypreflight/admins
+/tsconfig.json       @mypreflight/admins
